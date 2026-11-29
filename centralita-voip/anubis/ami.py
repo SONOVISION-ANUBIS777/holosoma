@@ -79,10 +79,13 @@ class ClienteAmi:
             return {"Response": "Error", "Message": "timeout AMI"}
 
     async def originate(self, destino: str, aplicacion: str, datos: str) -> dict:
+        return await self.originate_canal(f"PJSIP/{destino}", aplicacion, datos)
+
+    async def originate_canal(self, canal: str, aplicacion: str, datos: str) -> dict:
         return await self.accion(
             {
                 "Action": "Originate",
-                "Channel": f"PJSIP/{destino}",
+                "Channel": canal,
                 "Application": aplicacion,
                 "Data": datos,
                 "CallerID": "ANUBIS <199>",

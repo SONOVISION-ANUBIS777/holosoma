@@ -26,9 +26,10 @@ fi
 
 echo "==> Generando claves seguras para las extensiones..."
 CLAVE="$(openssl rand -hex 12)"
+CLAVE_API="$(openssl rand -hex 16)"
 sed -i "s/CAMBIA_ESTA_CLAVE/${CLAVE}/g" asterisk/conf/pjsip.conf
 sed -i "s/CAMBIA_ESTA_CLAVE_AMI/${CLAVE}/g" asterisk/conf/manager.conf
-printf 'ANUBIS_CLAVE=%s\n' "$CLAVE" > .env
+printf 'ANUBIS_CLAVE=%s\nANUBIS_API_CLAVE=%s\n' "$CLAVE" "$CLAVE_API" > .env
 
 echo "==> Construyendo y arrancando la centralita (la primera vez tarda)..."
 docker compose up -d --build
@@ -56,6 +57,12 @@ echo "    - http://${IP}:8080"
 echo
 echo "  ANUBIS, asistente de voz (habla, monitorea y obedece):"
 echo "    - http://${IP}:8081"
+echo
+echo "  Conector para otras IA (MCP + OpenAPI):"
+echo "    - MCP:   http://${IP}:8081/mcp"
+echo "    - OpenAPI: http://${IP}:8081/conector/openapi.json"
+echo "    - Clave API (cabecera X-API-Key): ${CLAVE_API}"
+echo "    - Guia: docs/conector-ia.md"
 echo
 echo "  Siguientes pasos:"
 echo "    1. Configura tus telefonos:  docs/apps-telefonos.md"

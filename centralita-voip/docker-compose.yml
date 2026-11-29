@@ -46,6 +46,8 @@ services:
       - ANUBIS_AMI_USER=anubis
       - ANUBIS_AMI_PASS=${ANUBIS_CLAVE:-anubis-local}
       - VOIPGUARD_WS=ws://127.0.0.1:8080/ws
+      - VOIPGUARD_HTTP=http://127.0.0.1:8080
+      - ANUBIS_API_KEY=${ANUBIS_API_CLAVE:-}
       - SONIDOS_DIR=/sonidos-anubis
     volumes:
       - sonidos-anubis:/sonidos-anubis

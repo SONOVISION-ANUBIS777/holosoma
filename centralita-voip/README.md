@@ -108,6 +108,16 @@ ANUBIS es el asistente propio de la centralita: **monitorea todo, habla y obedec
 
 Su cerebro funciona 100% local con reglas en español. Si quieres conversación libre, instala [Ollama](https://ollama.com) (IA local, gratis) en el servidor y ANUBIS podrá usarla sin ningún proveedor externo.
 
+### Conector universal para otras IA
+
+ANUBIS incluye un conector con los dos estándares que cualquier IA entiende, con clave API:
+
+- **MCP** en `http://IP:8081/mcp` (Claude, Cursor, y cualquier cliente MCP)
+- **OpenAPI 3.1** en `http://IP:8081/conector/openapi.json` (ChatGPT, GPTs y frameworks)
+- **Capacidades JSON** en `http://IP:8081/conector/capacidades` (cualquier otra IA o script)
+
+Herramientas que la IA externa puede usar: `estado_sistema`, `alertas_recientes`, `preguntar_anubis`, `hacer_llamada` (extensión o número real por SIM) y `avisar_extension` (voz real por teléfono). Guía completa: **[docs/conector-ia.md](docs/conector-ia.md)**
+
 ## Seguridad
 
 - Todo funciona **solo dentro de tu red local**. **No abras el puerto 5060 ni los puertos RTP en el router** hacia internet.
