@@ -1,0 +1,12 @@
+services:
+  asterisk:
+    build: ./asterisk
+    image: centralita-asterisk:local
+    container_name: centralita
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./asterisk/conf/pjsip.conf:/etc/asterisk/pjsip.conf:ro
+      - ./asterisk/conf/extensions.conf:/etc/asterisk/extensions.conf:ro
+      - ./asterisk/conf/rtp.conf:/etc/asterisk/rtp.conf:ro
+      - ./asterisk/conf/modules.conf:/etc/asterisk/modules.conf:ro
