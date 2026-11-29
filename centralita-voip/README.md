@@ -88,6 +88,26 @@ python3 voipguard/test_risk_engine.py
 
 > **Privacidad:** las llamadas por la SIM se graban y transcriben **dentro de tu propio servidor**. Informa a los participantes de que la línea está monitorizada y revisa la legislación local si el uso no es doméstico.
 
+## ANUBIS — asistente con voz real (guardián del sistema)
+
+ANUBIS es el asistente propio de la centralita: **monitorea todo, habla y obedece**.
+
+- **Voz real en español, offline y gratis** (sintetizador Piper): ANUBIS habla en el panel y **puede llamar a cualquiera de tus extensiones por teléfono y decirle el aviso**.
+- **Monitoreo automático**: escucha los eventos de la centralita (llamadas, registros) y las alertas de VoIPGuard; anuncia por voz cuando detecta riesgo de extorsión.
+- **Obedece peticiones** (por texto o micrófono del navegador):
+
+| Dices | Hace |
+|---|---|
+| "¿cómo está el sistema?" | Resumen hablado: extensiones conectadas, llamadas, alertas |
+| "dame las alertas" | Repite lo último detectado por VoIPGuard |
+| "llama a la 101" | Realiza la llamada y habla por el teléfono |
+| "avisa a la 100: ya llegó la comida" | Llama a la 100 y dice el mensaje con voz real |
+| "silencio" / "activa el sonido" | Controla los anuncios |
+
+- **Panel propio:** `http://IP-DEL-SERVIDOR:8081` — con botón de micrófono (reconocimiento de voz del navegador) y respuestas habladas.
+
+Su cerebro funciona 100% local con reglas en español. Si quieres conversación libre, instala [Ollama](https://ollama.com) (IA local, gratis) en el servidor y ANUBIS podrá usarla sin ningún proveedor externo.
+
 ## Seguridad
 
 - Todo funciona **solo dentro de tu red local**. **No abras el puerto 5060 ni los puertos RTP en el router** hacia internet.

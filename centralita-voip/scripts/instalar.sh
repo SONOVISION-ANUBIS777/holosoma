@@ -27,6 +27,8 @@ fi
 echo "==> Generando claves seguras para las extensiones..."
 CLAVE="$(openssl rand -hex 12)"
 sed -i "s/CAMBIA_ESTA_CLAVE/${CLAVE}/g" asterisk/conf/pjsip.conf
+sed -i "s/CAMBIA_ESTA_CLAVE_AMI/${CLAVE}/g" asterisk/conf/manager.conf
+printf 'ANUBIS_CLAVE=%s\n' "$CLAVE" > .env
 
 echo "==> Construyendo y arrancando la centralita (la primera vez tarda)..."
 docker compose up -d --build
@@ -51,6 +53,9 @@ echo "    - usuario: gsm   clave: ${CLAVE}"
 echo
 echo "  Panel VoIPGuard (monitor de extorsion, mismo navegador de casa):"
 echo "    - http://${IP}:8080"
+echo
+echo "  ANUBIS, asistente de voz (habla, monitorea y obedece):"
+echo "    - http://${IP}:8081"
 echo
 echo "  Siguientes pasos:"
 echo "    1. Configura tus telefonos:  docs/apps-telefonos.md"

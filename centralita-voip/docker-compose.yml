@@ -10,7 +10,9 @@ services:
       - ./asterisk/conf/extensions.conf:/etc/asterisk/extensions.conf:ro
       - ./asterisk/conf/rtp.conf:/etc/asterisk/rtp.conf:ro
       - ./asterisk/conf/modules.conf:/etc/asterisk/modules.conf:ro
+      - ./asterisk/conf/manager.conf:/etc/asterisk/manager.conf:ro
       - grabaciones:/var/spool/asterisk/monitor
+      - sonidos-anubis:/var/lib/asterisk/sounds/anubis
 
   voipguard:
     build: ./voipguard
@@ -28,6 +30,27 @@ services:
       - grabaciones:/grabaciones
       - voipguard-data:/data
 
+  anubis:
+    build: ./anubis
+    image: centralita-anubis:local
+    container_name: anubis
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      - asterisk
+      - voipguard
+    environment:
+      - PUERTO=8081
+      - ANUBIS_AMI_HOST=127.0.0.1
+      - ANUBIS_AMI_PORT=5038
+      - ANUBIS_AMI_USER=anubis
+      - ANUBIS_AMI_PASS=${ANUBIS_CLAVE:-anubis-local}
+      - VOIPGUARD_WS=ws://127.0.0.1:8080/ws
+      - SONIDOS_DIR=/sonidos-anubis
+    volumes:
+      - sonidos-anubis:/sonidos-anubis
+
 volumes:
   grabaciones:
   voipguard-data:
+  sonidos-anubis:
