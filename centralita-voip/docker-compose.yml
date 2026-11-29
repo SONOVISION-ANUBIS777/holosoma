@@ -10,3 +10,24 @@ services:
       - ./asterisk/conf/extensions.conf:/etc/asterisk/extensions.conf:ro
       - ./asterisk/conf/rtp.conf:/etc/asterisk/rtp.conf:ro
       - ./asterisk/conf/modules.conf:/etc/asterisk/modules.conf:ro
+      - grabaciones:/var/spool/asterisk/monitor
+
+  voipguard:
+    build: ./voipguard
+    image: centralita-voipguard:local
+    container_name: voipguard
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      - asterisk
+    environment:
+      - GRABACIONES_DIR=/grabaciones
+      - DATA_DIR=/data
+      - PUERTO=8080
+    volumes:
+      - grabaciones:/grabaciones
+      - voipguard-data:/data
+
+volumes:
+  grabaciones:
+  voipguard-data:

@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VoIPGuard — Monitor de extorsión</title>
+<style>
+  :root {
+    --bg: #0f1420; --panel: #171e2e; --borde: #232d42; --texto: #e8ecf4;
+    --apagado: #8b96ab; --low: #4a5568; --medium: #d69e2e; --high: #dd6b20; --critical: #e53e3e;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--texto); font-family: system-ui, sans-serif; padding: 24px; }
+  header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+  h1 { font-size: 1.4rem; }
+  h1 span { color: var(--apagado); font-weight: 400; font-size: 1rem; }
+  #estado { font-size: .85rem; padding: 6px 12px; border-radius: 999px; background: var(--panel); border: 1px solid var(--borde); }
+  #estado.on { color: #68d391; } #estado.off { color: var(--high); }
+  .contadores { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+  .tarjeta { flex: 1 1 140px; background: var(--panel); border: 1px solid var(--borde); border-radius: 12px; padding: 14px; }
+  .tarjeta .num { font-size: 1.9rem; font-weight: 700; }
+  .tarjeta .etq { color: var(--apagado); font-size: .8rem; margin-top: 2px; }
+  .c-critical .num { color: var(--critical); } .c-high .num { color: var(--high); }
+  .c-medium .num { color: var(--medium); } .c-low .num { color: var(--apagado); }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border-radius: 12px; overflow: hidden; border: 1px solid var(--borde); }
+  th, td { text-align: left; padding: 10px 12px; font-size: .88rem; border-bottom: 1px solid var(--borde); vertical-align: top; }
+  th { color: var(--apagado); font-weight: 600; text-transform: uppercase; font-size: .72rem; letter-spacing: .05em; }
+  tr:last-child td { border-bottom: none; }
+  .nivel { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: .72rem; font-weight: 700; color: #10141d; }
+  .n-CRITICAL { background: var(--critical); } .n-HIGH { background: var(--high); }
+  .n-MEDIUM { background: var(--medium); } .n-LOW { background: var(--low); color: #cbd5e0; }
+  .accion { color: var(--apagado); max-width: 340px; }
+  .cats span { display: inline-block; background: var(--borde); border-radius: 6px; padding: 2px 6px; margin: 1px 2px 1px 0; font-size: .7rem; }
+  .vacio { color: var(--apagado); text-align: center; padding: 30px !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>VoIPGuard <span>— monitor de extorsión de la centralita</span></h1>
+  <div id="estado" class="off">conectando…</div>
+</header>
+
+<div class="contadores">
+  <div class="tarjeta c-critical"><div class="num" id="cnt-CRITICAL">0</div><div class="etq">Críticas</div></div>
+  <div class="tarjeta c-high"><div class="num" id="cnt-HIGH">0</div><div class="etq">Riesgo alto</div></div>
+  <div class="tarjeta c-medium"><div class="num" id="cnt-MEDIUM">0</div><div class="etq">Precaución</div></div>
+  <div class="tarjeta c-low"><div class="num" id="total">0</div><div class="etq">Total analizadas</div></div>
+</div>
+
+<table>
+  <thead>
+    <tr>
+      <th>Fecha</th><th>Canal</th><th>Llamador</th><th>Nivel</th>
+      <th>Puntaje</th><th>Patrones</th><th>Qué hacer</th>
+    </tr>
+  </thead>
+  <tbody id="alertas">
+    <tr><td colspan="7" class="vacio">Sin alertas todavía. Las llamadas por la SIM se analizan al terminar.</td></tr>
+  </tbody>
+</table>
+
+<script>
+const cuerpo = document.getElementById('alertas');
+const estado = document.getElementById('estado');
+let alertas = [];
+
+function nivelTag(n) { return `<span class="nivel n-${n}">${n}</span>`; }
+
+function fila(a) {
+  const cats = (a.matched_categories || []).map(c => `<span>${c}</span>`).join('');
+  return `<tr>
+    <td>${a.created_at || ''}</td>
+    <td>${a.route_type || ''}</td>
+    <td>${a.caller_id || 'Desconocido'}</td>
+    <td>${nivelTag(a.risk_level)}</td>
+    <td><b>${a.risk_score}</b>/100</td>
+    <td class="cats">${cats || '—'}</td>
+    <td class="accion">${a.recommended_action || ''}</td>
+  </tr>`;
+}
+
+function render() {
+  if (!alertas.length) {
+    cuerpo.innerHTML = '<tr><td colspan="7" class="vacio">Sin alertas todavía.</td></tr>';
+  } else {
+    cuerpo.innerHTML = alertas.map(fila).join('');
+  }
+  const contar = n => alertas.filter(a => a.risk_level === n).length;
+  document.getElementById('cnt-CRITICAL').textContent = contar('CRITICAL');
+  document.getElementById('cnt-HIGH').textContent = contar('HIGH');
+  document.getElementById('cnt-MEDIUM').textContent = contar('MEDIUM');
+  document.getElementById('total').textContent = alertas.length;
+}
+
+async function cargar() {
+  try {
+    const r = await fetch('/api/alertas');
+    alertas = await r.json();
+    render();
+  } catch (e) { estado.textContent = 'sin conexión con el servidor'; }
+}
+
+function conectar() {
+  const ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = () => { estado.textContent = '● en vivo'; estado.className = 'on'; };
+  ws.onclose = () => { estado.textContent = '● desconectado'; estado.className = 'off'; setTimeout(conectar, 3000); };
+  ws.onmessage = ev => {
+    alertas.unshift(JSON.parse(ev.data));
+    if (alertas.length > 100) alertas.pop();
+    render();
+  };
+}
+
+cargar();
+conectar();
+</script>
+</body>
+</html>

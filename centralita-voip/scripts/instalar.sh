@@ -49,6 +49,9 @@ echo
 echo "  Pasarela GSM (app gsm2sip en el Android con SIM):"
 echo "    - usuario: gsm   clave: ${CLAVE}"
 echo
+echo "  Panel VoIPGuard (monitor de extorsion, mismo navegador de casa):"
+echo "    - http://${IP}:8080"
+echo
 echo "  Siguientes pasos:"
 echo "    1. Configura tus telefonos:  docs/apps-telefonos.md"
 echo "    2. Configura la pasarela SIM: docs/pasarela-gsm.md"

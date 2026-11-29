@@ -71,6 +71,23 @@ Guía paso a paso: **[docs/pasarela-gsm.md](docs/pasarela-gsm.md)**
 | 100 – 104 | `100` … `104` | Teléfonos internos (puedes añadir más copiando el bloque en `asterisk/conf/pjsip.conf`) |
 | gsm | `gsm` | La pasarela Android con SIM |
 
+## VoIPGuard — monitor de extorsión (integrado)
+
+Incluido como servicio adicional: analiza **automáticamente** las llamadas que pasan por la SIM (salientes y entrantes) buscando patrones de extorsión ("tenemos a tu hijo", "no cuelgues", "deposítame en Oxxo", falsas autoridades…).
+
+- **Transcripción offline y gratis** con Vosk en español (nada sale de tu red).
+- **Motor de riesgo** con 4 dimensiones (amenaza, aislamiento, extracción económica, autoridad/urgencia) y puntaje 0–100.
+- **Panel web en vivo:** abre `http://IP-DEL-SERVIDOR:8080` desde cualquier navegador de casa. Muestra cada alerta con nivel (🟡 precaución / 🟠 alto / 🔴 crítico), patrones detectados y qué hacer.
+- **Base SQLite** local (`extortion_detector.db`), mismo esquema que el proyecto VoIPGuard para Android.
+
+Comprobación rápida del motor (en el servidor, dentro de `centralita-voip/`):
+
+```bash
+python3 voipguard/test_risk_engine.py
+```
+
+> **Privacidad:** las llamadas por la SIM se graban y transcriben **dentro de tu propio servidor**. Informa a los participantes de que la línea está monitorizada y revisa la legislación local si el uso no es doméstico.
+
 ## Seguridad
 
 - Todo funciona **solo dentro de tu red local**. **No abras el puerto 5060 ni los puertos RTP en el router** hacia internet.
