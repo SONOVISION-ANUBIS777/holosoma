@@ -164,6 +164,28 @@ def especificacion_openapi(base_url: str) -> dict:
     }
 
 
+PREFIJOS_CONECTOR = ("/conector", "/mcp")
+
+
+class CorsWeb:
+    """Permite que apps web en otros dominios (p. ej. una app de Gemini en
+    Google AI Studio) llamen al conector desde el navegador."""
+
+    @web.middleware
+    async def middleware(self, request: web.Request, handler: object) -> web.StreamResponse:
+        if not request.path.startswith(PREFIJOS_CONECTOR):
+            return await handler(request)  # type: ignore[operator]
+        if request.method == "OPTIONS":
+            respuesta: web.StreamResponse = web.Response(status=204)
+        else:
+            respuesta = await handler(request)  # type: ignore[operator]
+        respuesta.headers["Access-Control-Allow-Origin"] = "*"
+        respuesta.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        respuesta.headers["Access-Control-Allow-Headers"] = "Content-Type, X-API-Key, Authorization"
+        respuesta.headers["Access-Control-Max-Age"] = "86400"
+        return respuesta
+
+
 class AutorizacionConector:
     def __init__(self, clave: str) -> None:
         self.clave = clave

@@ -16,7 +16,7 @@ from pathlib import Path
 from aiohttp import ClientSession, WSMsgType, web
 from ami import ClienteAmi, MonitorCentralita
 from cerebro import Cerebro, EstadoSistema
-from conector import AutorizacionConector, especificacion_openapi, manejar_mcp
+from conector import AutorizacionConector, CorsWeb, especificacion_openapi, manejar_mcp
 from voz import Voz
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -263,7 +263,7 @@ async def canal_ws(request: web.Request) -> web.WebSocketResponse:
 
 
 def crear_app() -> web.Application:
-    app = web.Application(middlewares=[AutorizacionConector(CLAVE_API).middleware])
+    app = web.Application(middlewares=[CorsWeb().middleware, AutorizacionConector(CLAVE_API).middleware])
     app["servicios"] = {
         "estado": estado,
         "api_estado_interno": estado_actual,

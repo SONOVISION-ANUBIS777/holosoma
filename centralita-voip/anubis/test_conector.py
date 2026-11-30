@@ -53,6 +53,20 @@ async def principal() -> None:
     r = await probador.get("/conector/estado", headers={"X-API-Key": "mala"})
     assert r.status == 401, "clave invalida debe rechazar"
 
+    r = await probador.options("/conector/estado")
+    assert r.status == 204, "preflight CORS debe aceptarse sin clave"
+    assert r.headers["Access-Control-Allow-Origin"] == "*"
+    assert "X-API-Key" in r.headers["Access-Control-Allow-Headers"]
+    print("CORS OK: preflight aceptado")
+
+    r = await probador.get("/conector/estado", headers={"Origin": "https://ai.studio", **cabecera})
+    assert r.status == 200
+    assert r.headers["Access-Control-Allow-Origin"] == "*", "respuesta real debe llevar CORS"
+    r = await probador.get("/conector/estado", headers={"Origin": "https://ai.studio"})
+    assert r.status == 401
+    assert r.headers["Access-Control-Allow-Origin"] == "*", "el navegador debe poder leer el 401"
+    print("CORS OK: cabeceras presentes en 200 y 401")
+
     r = await probador.get("/conector/estado", headers=cabecera)
     assert r.status == 200
     datos = await r.json()

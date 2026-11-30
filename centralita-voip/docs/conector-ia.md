@@ -67,6 +67,33 @@ curl -H "X-API-Key: TU_CLAVE" http://192.168.1.10:8081/conector/capacidades
 
 Ese único JSON describe autenticación, endpoints y los argumentos de cada herramienta: con pegarlo en el prompt de la IA, cualquier modelo puede construir las llamadas sin error.
 
+## Opción D — App web creada con Gemini (Google AI Studio)
+
+Las apps de [Google AI Studio](https://ai.studio) son páginas web: pueden llamar al conector directamente desde el navegador con `fetch` (el servidor de ANUBIS ya acepta peticiones de otros dominios, CORS activado):
+
+```javascript
+const BASE = "http://192.168.1.10:8081";   // IP del servidor de la centralita en tu red
+const CLAVE = "TU_CLAVE";
+
+// Preguntar a ANUBIS (entiende: "llama a la 101", "¿qué alertas hay?", …)
+const r = await fetch(`${BASE}/conector/preguntar`, {
+  method: "POST",
+  headers: { "Content-Type": "application/json", "X-API-Key": CLAVE },
+  body: JSON.stringify({ texto: "llama a la 101" }),
+});
+const { texto, audio } = await r.json();
+
+// Estado y alertas
+await fetch(`${BASE}/conector/estado`, { headers: { "X-API-Key": CLAVE } });
+await fetch(`${BASE}/conector/alertas`, { headers: { "X-API-Key": CLAVE } });
+```
+
+**Importante — mezcla HTTPS/HTTP:** las páginas de AI Studio se sirven por HTTPS y los navegadores bloquean las llamadas a direcciones `http://` locales (*mixed content*). Para que funcione de verdad:
+
+1. **Descarga el código de tu app de Gemini** y ábrelo en tu red (guárdalo en el servidor de la centralita y sírvelo ahí, o simplemente abre el archivo HTML en un navegador de tu LAN).
+2. Para usarlo desde fuera de casa, entra por VPN (Tailscale/WireGuard) y usa la IP del servidor dentro de la VPN.
+3. La clave API nunca va dentro de una página pública: solo en apps que corran en tu propia red.
+
 ## Notas
 
 - Si `ANUBIS_API_KEY` no está configurada, el conector solo acepta peticiones desde el propio servidor (127.0.0.1).
