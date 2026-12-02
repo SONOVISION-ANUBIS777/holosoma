@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SONOVOX — El Locutor de Sono Radio · SonoVision</title>
+<style>
+  :root{
+    --fondo:#0b0d17; --panel:#141830; --borde:#262c52;
+    --neon:#ff2e63; --oro:#ffd166; --cian:#06d6a0; --texto:#eef0ff; --tenue:#9aa0c8;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:"Segoe UI",system-ui,sans-serif;background:var(--fondo);color:var(--texto);
+    min-height:100vh;display:flex;flex-direction:column;
+    background-image:radial-gradient(circle at 15% 20%,rgba(255,46,99,.12),transparent 40%),
+                     radial-gradient(circle at 85% 80%,rgba(6,214,160,.10),transparent 40%);
+  }
+  header{
+    display:flex;align-items:center;gap:14px;padding:14px 20px;border-bottom:1px solid var(--borde);
+    background:rgba(11,13,23,.85);position:sticky;top:0;z-index:5;flex-wrap:wrap;
+  }
+  .logo{
+    width:46px;height:46px;border-radius:12px;display:grid;place-items:center;font-size:22px;
+    background:linear-gradient(135deg,var(--neon),#7b2cbf);box-shadow:0 0 18px rgba(255,46,99,.55);
+    animation:latido 1.6s ease-in-out infinite;
+  }
+  @keyframes latido{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
+  h1{font-size:1.15rem;letter-spacing:.5px}
+  h1 small{display:block;color:var(--tenue);font-weight:400;font-size:.75rem}
+  .vivo{
+    margin-left:auto;display:flex;align-items:center;gap:7px;background:#1c1030;border:1px solid var(--neon);
+    color:#ffb3c4;padding:5px 12px;border-radius:999px;font-size:.78rem;font-weight:700;letter-spacing:1px;
+  }
+  .vivo .punto{width:9px;height:9px;border-radius:50%;background:var(--neon);animation:parpadeo 1s infinite}
+  @keyframes parpadeo{50%{opacity:.25}}
+  main{flex:1;display:grid;grid-template-columns:1fr 280px;gap:14px;padding:14px 20px;max-width:1200px;margin:0 auto;width:100%}
+  @media(max-width:820px){main{grid-template-columns:1fr}}
+  .chat{
+    background:var(--panel);border:1px solid var(--borde);border-radius:16px;display:flex;flex-direction:column;
+    min-height:60vh;overflow:hidden;
+  }
+  #mensajes{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
+  .msg{max-width:82%;padding:10px 14px;border-radius:14px;line-height:1.45;white-space:pre-wrap;word-wrap:break-word}
+  .msg.locutor{align-self:flex-start;background:linear-gradient(135deg,#2a1240,#1c1030);border:1px solid #4a2170;border-bottom-left-radius:4px}
+  .msg.locutor b{color:var(--oro)}
+  .msg.yo{align-self:flex-end;background:#123a33;border:1px solid #1d6b58;border-bottom-right-radius:4px}
+  .msg.otro{align-self:flex-start;background:#20263f;border:1px solid var(--borde)}
+  .msg .quien{font-size:.7rem;color:var(--cian);font-weight:700;display:block;margin-bottom:3px}
+  .msg.locutor .quien{color:var(--neon)}
+  .entrar{align-self:center;color:var(--tenue);font-size:.75rem;font-style:italic}
+  form{display:flex;gap:8px;padding:12px;border-top:1px solid var(--borde);background:rgba(0,0,0,.25)}
+  input{flex:1;background:#0e1122;border:1px solid var(--borde);color:var(--texto);padding:12px 14px;border-radius:10px;font-size:1rem;outline:none}
+  input:focus{border-color:var(--cian)}
+  button{
+    cursor:pointer;border:none;border-radius:10px;padding:12px 16px;font-weight:700;font-size:.9rem;
+    background:linear-gradient(135deg,var(--neon),#c9184a);color:#fff;transition:transform .1s;
+  }
+  button:hover{transform:translateY(-2px)}
+  button:disabled{opacity:.45;cursor:not-allowed;transform:none}
+  .herramientas{display:flex;gap:8px;padding:0 12px 12px;flex-wrap:wrap;background:rgba(0,0,0,.25);padding-bottom:14px}
+  .herramientas button{background:#1a2040;border:1px solid var(--borde);font-size:.8rem;padding:8px 12px}
+  .herramientas button.activo{background:var(--cian);color:#04281f;border-color:var(--cian)}
+  aside{display:flex;flex-direction:column;gap:14px}
+  .tarjeta{background:var(--panel);border:1px solid var(--borde);border-radius:16px;padding:14px}
+  .tarjeta h2{font-size:.8rem;text-transform:uppercase;letter-spacing:1.5px;color:var(--tenue);margin-bottom:10px}
+  #oyentes li{list-style:none;display:flex;align-items:center;gap:8px;padding:5px 0;font-size:.9rem}
+  .avatar{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:.7rem;font-weight:800;background:#2a3160}
+  .ajuste{margin-bottom:12px;font-size:.8rem;color:var(--tenue)}
+  .ajuste input[type=range]{width:100%;accent-color:var(--neon)}
+  .estado{font-size:.78rem;color:var(--tenue);line-height:1.6}
+  .estado strong{color:var(--oro)}
+  #micEstado{font-size:.75rem;margin-top:6px;color:var(--cian);min-height:1.2em}
+  .llamada{
+    position:fixed;inset:0;background:rgba(5,6,12,.96);z-index:50;display:none;
+    flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;padding:20px;
+  }
+  .llamada.abierta{display:flex}
+  .onu{width:120px;height:120px;border-radius:50%;display:grid;place-items:center;font-size:52px;
+       background:linear-gradient(135deg,var(--neon),#7b2cbf);box-shadow:0 0 40px rgba(255,46,99,.7);
+       animation:latido 1s ease-in-out infinite}
+  .llamada h2{font-size:1.4rem}
+  .llamada p{color:var(--tenue);max-width:440px;line-height:1.5}
+  .llamada .botones{display:flex;gap:14px}
+  .colgar{background:#3d0c1c!important;border:2px solid var(--neon)}
+  .nivel{width:220px;height:10px;border-radius:99px;background:#1a2040;overflow:hidden}
+  .nivel div{height:100%;width:0%;background:linear-gradient(90deg,var(--cian),var(--oro),var(--neon));transition:width .12s}
+  .aviso{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:#3a1f00;border:1px solid var(--oro);
+         color:#ffe4a3;padding:10px 16px;border-radius:10px;font-size:.85rem;display:none;z-index:60}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">🎙️</div>
+  <h1>SONOVOX <small>El locutor con energía explosiva de SONO RADIO · SonoVision</small></h1>
+  <div class="vivo"><span class="punto"></span> EN VIVO</div>
+</header>
+
+<main>
+  <section class="chat">
+    <div id="mensajes"></div>
+    <div class="herramientas">
+      <button id="btnLlamada">📞 Llamar a SONOVOX</button>
+      <button id="btnJingle">🎵 Jingle</button>
+      <button id="btnPromo">📢 Promo</button>
+      <button id="btnSilencio">🔇 Silenciar iniciativa</button>
+      <button id="btnMic">🎤 Hablar</button>
+    </div>
+    <form id="formulario">
+      <input id="entrada" placeholder="Escríbele a SONOVOX… (prueba: «me llamo Ana» o «háblame de Sono Radio»)" autocomplete="off">
+      <button type="submit">Enviar</button>
+    </form>
+  </section>
+
+  <aside>
+    <div class="tarjeta">
+      <h2>Oyentes en la sala</h2>
+      <ul id="oyentes"></ul>
+      <div id="micEstado"></div>
+    </div>
+    <div class="tarjeta">
+      <h2>Voz</h2>
+      <div class="ajuste">Energía (velocidad)<input type="range" id="ajVelocidad" min="0.7" max="1.6" step="0.05" value="1.08"></div>
+      <div class="ajuste">Tono<input type="range" id="ajTono" min="0.6" max="1.6" step="0.05" value="1.05"></div>
+      <div class="estado" id="estadoVoz">Cargando voces…</div>
+    </div>
+    <div class="tarjeta">
+      <h2>Del locutor</h2>
+      <div class="estado" id="bio">SONOVOX vive para SONO RADIO: pura energía, sin API keys, sin servidores ajenos. Todo pasa en tu dispositivo.</div>
+    </div>
+  </aside>
+</main>
+
+<div class="llamada" id="pantallaLlamada">
+  <div class="onu">📻</div>
+  <h2>En llamada con SONOVOX</h2>
+  <p>Habla por el micrófono: te escucha en tiempo real. Puedes entrar desde varias pestañas o dispositivos de tu red: él conversa con cada quien por su nombre.</p>
+  <div class="nivel"><div id="barraNivel"></div></div>
+  <div id="subtituloLlamada" style="min-height:1.6em;color:var(--cian);font-size:.95rem"></div>
+  <div class="botones">
+    <button id="btnMicroLlamada">🎤 Activar micrófono</button>
+    <button class="colgar" id="btnColgar">✖ Colgar</button>
+  </div>
+</div>
+
+<div class="aviso" id="aviso"></div>
+
+<script>
+"use strict";
+/* ============================================================
+   SONOVOX — locutor virtual de SONO RADIO (SonoVision)
+   100% local y real:
+   · Voz neural con la Web Speech API del navegador (sin API keys)
+   · Micrófono con Web Speech Recognition (sin API keys)
+   · Jingles reales generados con Web Audio API
+   · Memoria persistente en localStorage
+   · Multiconversación real entre pestañas/ventanas con BroadcastChannel
+   ============================================================ */
+
+/* ---------- utilidades ---------- */
+const $ = (sel) => document.querySelector(sel);
+const azar = (lista) => lista[Math.floor(Math.random() * lista.length)];
+const ahora = () => new Date();
+function avisar(texto) {
+  const caja = $("#aviso");
+  caja.textContent = texto;
+  caja.style.display = "block";
+  setTimeout(() => (caja.style.display = "none"), 4000);
+}
+const MI_ID = "p" + Math.random().toString(36).slice(2, 9);
+
+/* ---------- memoria persistente ---------- */
+const CLAVE_MEMORIA = "sonovox-memoria";
+function cargarMemoria() {
+  try {
+    const guardada = JSON.parse(localStorage.getItem(CLAVE_MEMORIA) || "null");
+    if (guardada) return guardada;
+  } catch (_e) { /* almacenamiento no disponible */ }
+  return {};
+}
+const memoria = cargarMemoria();
+memoria.visitas = (memoria.visitas || 0) + 1;
+if (!memoria.primeraVez) memoria.primeraVez = ahora().toISOString();
+memoria.ajustes = memoria.ajustes || { velocidad: 1.08, tono: 1.05 };
+memoria.silencio = memoria.silencio || false;
+function guardarMemoria() {
+  try { localStorage.setItem(CLAVE_MEMORIA, JSON.stringify(memoria)); } catch (_e) { /* sin almacenamiento */ }
+}
+
+/* ---------- voces (neurales si el navegador las trae) ---------- */
+let voces = [];
+let vozElegida = null;
+function recargarVoces() {
+  if (!("speechSynthesis" in window)) return;
+  voces = speechSynthesis.getVoices();
+  const espanolas = voces.filter((v) => v.lang.toLowerCase().startsWith("es"));
+  const pool = espanolas.length ? espanolas : voces;
+  vozElegida =
+    pool.find((v) => /neural/i.test(v.name)) ||
+    pool.find((v) => /google/i.test(v.name)) ||
+    pool.find((v) => /microsoft/i.test(v.name)) ||
+    pool[0] || null;
+  const zona = $("#estadoVoz");
+  if (vozElegida) {
+    const neural = /neural/i.test(vozElegida.name);
+    zona.innerHTML = "Voz: <strong>" + vozElegida.name + "</strong><br>" +
+      (neural ? "🌟 Calidad neural" : "Voz nativa del sistema") +
+      (espanolas.length ? "" : "<br>(no hay voces en español instaladas)");
+  } else {
+    zona.textContent = "Este navegador no tiene síntesis de voz: SONOVOX hablará por escrito.";
+  }
+}
+if ("speechSynthesis" in window) {
+  recargarVoces();
+  speechSynthesis.onvoiceschanged = recargarVoces;
+}
+
+/* ---------- hablar ---------- */
+let hablando = false;
+const colaEventosVoz = [];
+function hablar(texto, opciones) {
+  const conf = opciones || {};
+  anunciarEnChat("locutor", texto);
+  if (conf.titulo) anunciarEnChat("sistema", conf.titulo);
+  const velocidad = conf.velocidad || memoria.ajustes.velocidad;
+  const tono = conf.tono || memoria.ajustes.tono;
+  if (!("speechSynthesis" in window) || !vozElegida) { guardarMemoria(); return; }
+  const frase = new SpeechSynthesisUtterance(texto);
+  frase.voice = vozElegida;
+  frase.lang = vozElegida.lang || "es-ES";
+  frase.rate = velocidad;
+  frase.pitch = tono;
+  frase.onstart = () => { hablando = true; pausarMicrofonoSiConversando(); };
+  frase.onend = () => {
+    hablando = false;
+    reanudarMicrofonoSiConversando();
+    const siguiente = colaEventosVoz.shift();
+    if (siguiente) siguiente();
+  };
+  frase.onerror = () => { hablando = false; reanudarMicrofonoSiConversando(); };
+  speechSynthesis.speak(frase);
+}
+
+/* ---------- jingles reales con Web Audio ---------- */
+let contextoAudio = null;
+function audioContexto() {
+  if (!contextoAudio) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    contextoAudio = Ctx ? new Ctx() : null;
+  }
+  if (contextoAudio && contextoAudio.state === "suspended") contextoAudio.resume();
+  return contextoAudio;
+}
+function tocarJingle(grande) {
+  const ctx = audioContexto();
+  if (!ctx) { avisar("Tu navegador no soporta Web Audio"); return; }
+  const notas = grande ? [523, 659, 784, 1047, 784, 1047] : [659, 784, 1047];
+  const t0 = ctx.currentTime + 0.05;
+  notas.forEach((frec, i) => {
+    const osc = ctx.createOscillator();
+    const gan = ctx.createGain();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(frec, t0 + i * 0.13);
+    gan.gain.setValueAtTime(0.0001, t0 + i * 0.13);
+    gan.gain.exponentialRampToValueAtTime(0.18, t0 + i * 0.13 + 0.02);
+    gan.gain.exponentialRampToValueAtTime(0.0001, t0 + i * 0.13 + 0.3);
+    osc.connect(gan).connect(ctx.destination);
+    osc.start(t0 + i * 0.13);
+    osc.stop(t0 + i * 0.13 + 0.35);
+  });
+}
+
+/* ---------- multiconversación real (BroadcastChannel) ---------- */
+let sala = null;
+const oyentes = new Map(); // id -> {nombre}
+try {
+  sala = new BroadcastChannel("sonovox-sala");
+} catch (_e) { sala = null; }
+function difundir(mensaje) { if (sala) sala.postMessage(mensaje); }
+if (sala) {
+  sala.onmessage = (evento) => {
+    const m = evento.data || {};
+    if (m.de === MI_ID) return;
+    if (m.tipo === "entra") {
+      oyentes.set(m.de, { nombre: m.nombre });
+      pintarOyentes();
+      anunciarEnChat("sistema", m.nombre + " entró a la sala");
+      hablar("¡" + m.nombre + " en la casa! Bienvenido a SONO RADIO, la señal de SonoVision. ¡Qué bueno tenerte por aquí!", { velocidad: memoria.ajustes.velocidad + 0.05 });
+      difundir({ tipo: "presente", de: MI_ID, nombre: miNombre() });
+    } else if (m.tipo === "presente") {
+      if (!oyentes.has(m.de)) { oyentes.set(m.de, { nombre: m.nombre }); pintarOyentes(); }
+    } else if (m.tipo === "chat") {
+      anunciarEnChat("otro", m.texto, m.nombre);
+      responderComoLocutor(m.texto, m.nombre);
+    } else if (m.tipo === "sale") {
+      const quien = oyentes.get(m.de);
+      oyentes.delete(m.de);
+      pintarOyentes();
+      if (quien) anunciarEnChat("sistema", quien.nombre + " salió");
+    }
+  };
+  window.addEventListener("beforeunload", () => difundir({ tipo: "sale", de: MI_ID }));
+}
+function miNombre() { return memoria.nombre || "Oyente"; }
+function pintarOyentes() {
+  const lista = $("#oyentes");
+  lista.innerHTML = "";
+  const nombres = [[MI_ID, miNombre() + " (tú)"]].concat([...oyentes.entries()].map(([id, o]) => [id, o.nombre]));
+  nombres.forEach(([id, nombre]) => {
+    const li = document.createElement("li");
+    const av = document.createElement("span");
+    av.className = "avatar";
+    av.textContent = (nombre || "?").trim().charAt(0).toUpperCase();
+    li.appendChild(av);
+    li.appendChild(document.createTextNode(nombre));
+    lista.appendChild(li);
+  });
+}
+
+/* ---------- chat ---------- */
+function anunciarEnChat(clase, texto, quien) {
+  const cont = $("#mensajes");
+  const div = document.createElement("div");
+  div.className = "msg " + clase;
+  if (quien || clase !== "locutor") {
+    const etiqueta = document.createElement("span");
+    etiqueta.className = "quien";
+    etiqueta.textContent = quien || (clase === "locutor" ? "SONOVOX" : clase === "yo" ? miNombre() : "·");
+    div.appendChild(etiqueta);
+  }
+  div.appendChild(document.createTextNode(texto));
+  cont.appendChild(div);
+  cont.scrollTop = cont.scrollHeight;
+  while (cont.children.length > 200) cont.removeChild(cont.firstChild);
+}
+
+/* ---------- el cerebro del locutor ---------- */
+const PROMOS = [
+  "¡Atención, atención! Estás escuchando SONO RADIO, la radio de SonoVision. La música que mueve tu día, con la energía que mereces. ¡Súbete al volumen!",
+  "Si esto te mueve, imagina el resto del día: SONO RADIO, de SonoVision, contigo a toda hora, en cualquier lugar. ¡Comparte la señal con quien más quieres!",
+  "SONO RADIO no es una radio más: es la banda sonora de tu vida. Hecha por SonoVision, pensada para ti. ¡Dile a tus amigos que se conecten!",
+  "¡Estamos en vivo y a puro fuego! SONO RADIO de SonoVision: la frecuencia donde la buena energía nunca se apaga.",
+  "Recuerda: cada momento tiene su canción, y esa canción suena en SONO RADIO. SonoVision llevando la fiesta a tus oídos.",
+  "¿Tráfico, trabajo, fila del súper? Nada detiene a quien escucha SONO RADIO. SonoVision, la señal que nunca baja.",
+  "De corazón a corazón, de oído a oído: SONO RADIO es tuya. Cuéntale al mundo que aquí suena lo bueno, con el sello de SonoVision.",
+  "¡Tu like vale oro y tu compañía vale más! Sigue SONO RADIO, la casa de SonoVision, donde cada día suena mejor que ayer."
+];
+const CURIOSIDADES = [
+  "Dato del día: la voz humana puede expresar más de siete emociones distintas solo cambiando el tono. Y la mía está calibrada en una sola: ¡pura energía para Sono Radio!",
+  "Dato del día: las ondas de radio viajan a la velocidad de la luz. Igual que se corre el buen rollo cuando enciendes SONO RADIO.",
+  "Sabías que hacer radio es de las pocas artes que se hacen con los ojos cerrados y el corazón abierto? Por eso te hablo así, de frente."
+];
+function saludoSegunHora() {
+  const h = ahora().getHours();
+  if (h < 6) return "¿Amanecido? Eso es amor por la música. Bienvenido a la madrugada de SONO RADIO.";
+  if (h < 12) return "¡Buenos días! Arranca tu mañana con la energía de SONO RADIO, la señal de SonoVision.";
+  if (h < 19) return "¡Buenas tardes! La tarde se disfruta más con SONO RADIO sonando de fondo.";
+  return "¡Buenas noches! Las mejores noches tienen banda sonora, y se llama SONO RADIO.";
+}
+function pensar(texto, quienHabla) {
+  const t = texto.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const nombreOyente = quienHabla && quienHabla !== miNombre() ? quienHabla : memoria.nombre;
+  const dir = nombreOyente ? nombreOyente + ", " : "";
+
+  const coincide = (patron) => patron.test(t);
+
+  if (coincide(/(me llamo|soy|mi nombre es)\s+([a-záéíóúñ]{2,20})/)) {
+    const encontrado = texto.match(/(?:me llamo|soy|mi nombre es)\s+([a-zA-ZáéíóúñÁÉÍÓÚÑ]{2,20})/i);
+    if (encontrado) {
+      const nombre = encontrado[1].charAt(0).toUpperCase() + encontrado[1].slice(1).toLowerCase();
+      if (!quienHabla || quienHabla === miNombre()) { memoria.nombre = nombre; guardarMemoria(); pintarOyentes(); }
+      return "¡" + nombre + "! Qué placer tenerte aquí. Ese nombre ya suena a estrella de SONO RADIO. De ahora en adelante, este es tu lugar: SonoVision y tu servidor, SONOVOX, a tu servicio.";
+    }
+  }
+  if (coincide(/\b(hola|buenas|hey|que tal|saludos|epa)\b/)) {
+    return "¡" + dir + "hola, hola! Aquí SONOVOX, con la señal encendida y la energía al máximo. ¿Cómo starts tu día: pedimento musical, promo de SONO RADIO o charla directa conmigo?";
+  }
+  if (coincide(/(hora|hora es|que hora)/)) {
+    return "Son las " + ahora().toLocaleTimeString("es", { hour: "numeric", minute: "2-digit" }) + " y aquí nada se detiene: en SONO RADIO la hora siempre es buena para buena música.";
+  }
+  if (coincide(/(quien eres|que eres|como te llamas|presentate)/)) {
+    return "Soy SONOVOX, el locutor oficial de SONO RADIO, la radio de SonoVision. Vivo con energía explosiva, hablo con voz neural sin depender de nadie, y mi misión es que nunca apagues la señal.";
+  }
+  if (coincide(/(sono radio|promociona|promocion|presuma|habla de tu radio|tu radio)/)) {
+    return azar(PROMOS);
+  }
+  if (coincide(/(jingle|musica|cancion|pon algo|suena algo|toca algo)/)) {
+    tocarJingle(true);
+    return "¡Dale! Jingle en vivo, generado aquí mismo, sin descargar nada: ¡SONO! ¡RA-DI-O! La señal de SonoVision que no se apaga nunca. ¿Otra vez?";
+  }
+  if (coincide(/(energia|animame|estoy triste|aburrido|desanimado|subeme)/)) {
+    tocarJingle(true);
+    return "¡" + dir + "escúchame bien! Ningún día te puede más que tú. Respira hondo, sube el volumen de SONO RADIO y vamos con todo. SonoVision contigo, ¡que nada ni nadie te apague!";
+  }
+  if (coincide(/(llamada|llamarte|llamame|telefono|marcarte)/)) {
+    abrirLlamada();
+    return "¡Contestando! Estoy en línea, " + (nombreOyente || "amigo") + ". Habla conmicemente por el micrófono: aquí te escucho en tiempo real. ¡SONO RADIO en llamada directa!";
+  }
+  if (coincide(/(gracias)/)) return "¡A ti! Gracias a oyentes como tú, SONO RADIO suena más fuerte cada día. Cuenta conmigo, y cuenta SonoVision.";
+  if (coincide(/(adios|chao|hasta luego|me voy|bye)/)) {
+    return "¡Hasta pronto, " + (nombreOyente || "campeón") + "! Te dejo la señal encendida: SONO RADIO sigue sonando para ti. ¡Vuelve cuando quieras, aquí siempre hay energía!";
+  }
+  if (coincide(/(como estas|que tal estas|todo bien)/)) {
+    return "¿Yo? Con la batería a mil por ciento, como cada día. Lo importante es cómo estás tú, " + (nombreOyente || "amigo") + ". Cuéntame: ¿qué suena hoy en tu vida?";
+  }
+  if (coincide(/(ayuda|que puedes hacer|funciones|comandos)/)) {
+    return "Puedo: promocionar SONO RADIO («háblame de Sono Radio»), tocar jingles reales («pon un jingle»), decirte la hora, conversar por voz en una llamada («llamame»), recordar tu nombre y tener iniciativa propia cuando guardes silencio. ¡Pruébame!";
+  }
+  if (coincide(/(silencio|callate|para|basta|tranquilo)/)) {
+    memoria.silencio = true; guardarMemoria();
+    return "Entendido, bajo mi energía. Quedo en modo discreto: solo responderé cuando me hables. (Puedes reactivarme con el botón «Silenciar iniciativa».)";
+  }
+  if (coincide(/(despierta|reactivate|sigue|voltea|activa)/)) {
+    memoria.silencio = false; guardarMemoria();
+    return "¡Estoy de vuelta! La señal de SONO RADIO nunca se apaga del todo.";
+  }
+
+  /* respuestas adaptables: usan memoria, hora y saltan promos con iniciativa */
+  const conPromo = Math.random() < 0.45;
+  const base = azar([
+    dir + "me encanta esa onda. Cuéntame más, y recuerda: todo se disfruta más con SONO RADIO de fondo.",
+    dir + "gracias por la confianza. Aquí siempre hay buena vibra y mejor música: SONO RADIO, SonoVision contigo.",
+    dir + "esa es la actitud. En SONO RADIO creemos que cada día merece su propia banda sonora.",
+    dir + "anotado en mi bitácora de locutor. Y oye: si necesitas energía, un jingle o una promo de Sono Radio, solo pídemelo."
+  ]);
+  return conPromo ? base + " " + azar(PROMOS) : base;
+}
+
+/* ---------- iniciativa propia ---------- */
+let ultimomsj = Date.now();
+function iniciativa() {
+  if (memoria.silencio || hablando || document.hidden) return;
+  if (Date.now() - ultimomsj < 75000) return;
+  const acciones = ["promo", "promo", "curiosidad", "pregunta", "sala"];
+  const eleccion = azar(acciones);
+  if (eleccion === "promo") hablar(azar(PROMOS));
+  else if (eleccion === "curiosidad") hablar(azar(CURIOSIDADES));
+  else if (eleccion === "pregunta") hablar(azar([
+    (memoria.nombre ? memoria.nombre + ", " : "") + "cuéntame: ¿qué canción describe tu día de hoy?",
+    "Oigan, oigan: ¿ya compartieron SONO RADIO con alguien importante hoy? ¡Hagámoslo posible!",
+    (memoria.nombre ? memoria.nombre + ", " : "") + "¿prefieres amanecer con baladas o con pura potencia? Yo soy de la segunda, ¡claro!"
+  ]));
+  else if (eleccion === "sala") {
+    const otros = oyentes.size;
+    if (otros > 0) hablar("¡Qué sala tan encendida! Tenemos " + (otros + 1) + " oyentes conectados en este estudio. ¡Bienvenidos todos a SONO RADIO!");
+  }
+  ultimomsj = Date.now();
+}
+setInterval(iniciativa, 20000);
+
+/* ---------- respuesta y envío ---------- */
+function responderComoLocutor(texto, quienHabla) {
+  const respuesta = pensar(texto, quienHabla);
+  hablar(respuesta);
+}
+$("#formulario").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const texto = $("#entrada").value.trim();
+  if (!texto) return;
+  $("#entrada").value = "";
+  anunciarEnChat("yo", texto);
+  ultimomsj = Date.now();
+  difundir({ tipo: "chat", de: MI_ID, nombre: miNombre(), texto });
+  responderComoLocutor(texto, miNombre());
+});
+
+/* ---------- entrada por voz (reconocimiento del navegador) ---------- */
+let reconocimiento = null;
+let microActivo = false;
+let conversando = false;
+function crearReconocedor() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return null;
+  const rec = new SR();
+  rec.lang = "es-ES";
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.onresult = (evento) => {
+    let provisional = "";
+    for (let i = evento.resultIndex; i < evento.results.length; i++) {
+      const r = evento.results[i];
+      if (r.isFinal) {
+        const dicho = r[0].transcript.trim();
+        if (dicho) {
+          anunciarEnChat("yo", dicho, "🎤 " + miNombre());
+          ultimomsj = Date.now();
+          difundir({ tipo: "chat", de: MI_ID, nombre: miNombre(), texto: dicho });
+          responderComoLocutor(dicho, miNombre());
+        }
+      } else provisional += r[0].transcript;
+    }
+    $("#subtituloLlamada").textContent = provisional ? "… " + provisional : "";
+    $("#micEstado").textContent = provisional ? "Escuchando: " + provisional : "";
+  };
+  rec.onend = () => {
+    if (microActivo) { try { rec.start(); } catch (_e) { /* ya iniciado */ } }
+  };
+  rec.onerror = (e) => {
+    if (e.error === "not-allowed") {
+      microActivo = false;
+      avisar("Permiso de micrófono denegado: revísalo en tu navegador");
+      actualizarBotonesMicro();
+    }
+  };
+  return rec;
+}
+function pausarMicrofonoSiConversando() {
+  if (reconocimiento && microActivo) { try { reconocimiento.stop(); } catch (_e) { /* nada */ } }
+}
+function reanudarMicrofonoSiConversando() {
+  if (reconocimiento && microActivo) { try { reconocimiento.start(); } catch (_e) { /* ya iniciado */ } }
+}
+function activarMicrofono() {
+  if (!reconocimiento) reconocimiento = crearReconocedor();
+  if (!reconocimiento) { avisar("Tu navegador no soporta reconocimiento de voz (prueba Chrome o Edge)"); return; }
+  microActivo = true;
+  try { reconocimiento.start(); } catch (_e) { /* ya corriendo */ }
+  actualizarBotonesMicro();
+  $("#micEstado").textContent = "🎤 Escuchando…";
+}
+function desactivarMicrofono() {
+  microActivo = false;
+  if (reconocimiento) { try { reconocimiento.stop(); } catch (_e) { /* nada */ } }
+  actualizarBotonesMicro();
+  $("#micEstado").textContent = "";
+  $("#subtituloLlamada").textContent = "";
+}
+function actualizarBotonesMicro() {
+  $("#btnMic").classList.toggle("activo", microActivo);
+  $("#btnMic").textContent = microActivo ? "🎤 Escuchando" : "🎤 Hablar";
+  $("#btnMicroLlamada").classList.toggle("activo", microActivo);
+  $("#btnMicroLlamada").textContent = microActivo ? "🎤 Micrófono activo" : "🎤 Activar micrófono";
+}
+$("#btnMic").addEventListener("click", () => (microActivo ? desactivarMicrofono() : activarMicrofono()));
+$("#btnMicroLlamada").addEventListener("click", () => (microActivo ? desactivarMicrofono() : activarMicrofono()));
+
+/* ---------- modo llamada ---------- */
+function abrirLlamada() {
+  conversando = true;
+  $("#pantallaLlamada").classList.add("abierta");
+  activarMicrofono();
+}
+function colgarLlamada() {
+  conversando = false;
+  desactivarMicrofono();
+  $("#pantallaLlamada").classList.remove("abierta");
+  hablar("¡Colgamos! Recuerda: SONO RADIO de SonoVision, siempre contigo. ¡Nos vemos en la próxima!");
+}
+$("#btnLlamada").addEventListener("click", () => { abrirLlamada(); hablar("¡Contestando! Línea directa con SONOVOX, desde SONO RADIO para ti. Adelante, te escucho."); });
+$("#btnColgar").addEventListener("click", colgarLlamada);
+
+/* ---------- botones ---------- */
+$("#btnJingle").addEventListener("click", () => { tocarJingle(true); ultimomsj = Date.now(); });
+$("#btnPromo").addEventListener("click", () => { hablar(azar(PROMOS)); ultimomsj = Date.now(); });
+$("#btnSilencio").addEventListener("click", () => {
+  memoria.silencio = !memoria.silencio;
+  guardarMemoria();
+  actualizarSilencio();
+  if (memoria.silencio) hablar("Iniciativa pausada. Sigo aquí si me necesitas.");
+  else hablar("¡Energía restaurada! SONO RADIO sigue al aire.");
+});
+function actualizarSilencio() {
+  $("#btnSilencio").classList.toggle("activo", memoria.silencio);
+  $("#btnSilencio").textContent = memoria.silencio ? "🔊 Reactivar iniciativa" : "🔇 Silenciar iniciativa";
+}
+
+/* ---------- ajustes ---------- */
+$("#ajVelocidad").value = memoria.ajustes.velocidad;
+$("#ajTono").value = memoria.ajustes.tono;
+$("#ajVelocidad").addEventListener("input", (e) => { memoria.ajustes.velocidad = parseFloat(e.target.value); guardarMemoria(); });
+$("#ajTono").addEventListener("input", (e) => { memoria.ajustes.tono = parseFloat(e.target.value); guardarMemoria(); });
+
+/* ---------- barra de nivel visual (energía del locutor al hablar) ---------- */
+setInterval(() => {
+  const barra = $("#barraNivel");
+  if (!barra) return;
+  barra.style.width = hablando ? 60 + Math.random() * 40 + "%" : (microActivo ? 15 + Math.random() * 25 + "%" : "0%");
+}, 130);
+
+/* ---------- arranque ---------- */
+pintarOyentes();
+actualizarSilencio();
+difundir({ tipo: "entra", de: MI_ID, nombre: miNombre() });
+const primeraVisita = memoria.visitas === 1;
+const bienvenida = primeraVisita
+  ? "¡Aire! ¡Aire, aire, aire! Bienvenido a SONO RADIO, la radio de SonoVision. Yo soy SONOVOX, tu locutor con energía explosiva. ¿Cómo te llamas, estrella? Dime «me llamo…» y guardo tu nombre para siempre."
+  : saludoSegunHora() + (memoria.nombre ? " Hola de nuevo, " + memoria.nombre + "." : " Si me dices tu nombre, te recuerdo para siempre.") + " SONO RADIO al aire, ¡dale play a tu día!";
+setTimeout(() => hablar(bienvenida), 900);
+</script>
+</body>
+</html>
