@@ -37,6 +37,11 @@ Opción 1 — iframe (pegar en tu app):
 Opción 2 — copia el bloque `<script>` completo dentro de tu propia página
 (no tiene dependencias externas, así que funciona donde lo pongas).
 
+Opción 3 — **App de Google AI Studio (React/TypeScript):** usa el componente
+[`SonovoxWidget.tsx`](./SonovoxWidget.tsx): copia su contenido y pégalo en tu app
+(reemplaza el contenido de `App.tsx` o renderiza `<SonovoxWidget />`). Mismo cerebro:
+voz neural sin API keys, micrófono, jingles, memoria y multiconversación.
+
 ## Requisitos
 
 - Un navegador moderno (Chrome/Edge recomendado por tener voces neurales y reconocimiento en español).
