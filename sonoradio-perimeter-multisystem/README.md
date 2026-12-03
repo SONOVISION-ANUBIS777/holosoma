@@ -1,0 +1,87 @@
+# SonoRadio Perimeter Multisystem
+
+Sistema de perímetro **multinodo y en tiempo real**: bus WebSocket central, motor de reglas con
+cooldowns, razonamiento con LLM (Ollama local primero; Gemini solo respaldo opcional), puente MCP
+real, mezclador de audio con prioridad de voz, nodos edge (ESP32 + cámara RTSP) y consola Orbe 3D
+con escalamiento **911 asistido** (siempre con confirmación humana).
+
+## Mapa del sistema
+
+```
+CONSOLA (web-orb-ui, Orbe 3D + voz + botón 911)
+        │  WebSocket ws://…/ws/bus  +  REST /health /api/911/confirm /api/mcp/*
+        ▼
+ORQUESTADOR (FastAPI) ── rules_engine · llm_router · mcp_bridge ── SQLite (bitácora)
+        │                                              │
+        ▼                                              ▼
+AUDIO Y DISUASIÓN (mixer.py)                HARDWARE EDGE
+voz > sirena por zona, sin pisarse          esp32_perimeter.ino · camera_watcher.py
+```
+
+## Flujo de decisiones
+
+1. **Ingesta** — cualquier nodo publica `perimeter_event` (zona, rol, severidad, confianza, detalle, GPS) al bus.
+2. **Reglas** (`rules_engine.py`) — cooldown por zona/rol/severidad (salvo `emergency`), `unknown_intruder` sube un nivel, confianza < 0.4 solo bitácora; decide `audio_mode`, `deterrence_level` (0/1/2) y si el 911 requiere confirmación humana.
+3. **LLM** (`llm_router.py`) — `API_KEY_SOCIEDAD` para population/services, `API_KEY_6`/`API_KEY_5` alternadas para el resto, contra **Ollama local**; respaldo a Gemini solo si está la llave; si nada responde, mensaje determinista por nivel (el sistema nunca calla).
+4. **Audio** (`mixer.py`) — la voz tiene prioridad sobre la sirena en la misma zona; tonos de disuasión reales (WAV generado) con `ffplay`/`aplay`/`afplay`/`paplay`.
+5. **Bitácora + 911** — cada evento queda en SQLite; `emergency` emite `awaiting_911` y el operador confirma en la consola antes de emitir `emergency_911_assisted`.
+6. **MCP** (`mcp_bridge.py`) — servidores MCP por stdio o HTTP (JSON-RPC: `initialize`, `tools/list`, `tools/call`), expuestos en `/api/mcp/tools/{servidor}` y `/api/mcp/call`.
+
+## Puesta en marcha
+
+```bash
+# 1. Configura
+cp .env.example .env        # completa tus valores (GPS, URLs, llaves)
+
+# 2. Orquestador
+pip install fastapi uvicorn httpx pydantic python-dotenv
+cd core-orchestrator
+uvicorn main:app --host 0.0.0.0 --port 8080 --reload
+
+# 3. Consola Orbe 3D (otra terminal)
+cd web-orb-ui && python -m http.server 5500
+# abre http://localhost:5500 — para otra IP: index.html?ws=ws://IP:8080/ws/bus&http=http://IP:8080
+
+# 4. (Opcional) visión y hardware
+pip install opencv-python-headless && python edge-hardware/camera_watcher.py
+# flashea edge-hardware/esp32_perimeter.ino con Arduino IDE (core ESP32)
+```
+
+**Ollama (cerebro local, recomendado):** `ollama pull qwen2.5:0.5b` y deja `GEMINI_API_KEY` vacía —
+el sistema funciona 100 % sin nube. LLM de mayor calidad: `qwen2.5:7b` o `llama3.1:8b` en `.env`.
+
+## Endpoints del orquestador
+
+| Ruta | Qué hace |
+|---|---|
+| `WS /ws/bus` | Bus en tiempo real: recibe `perimeter_event`, difunde `action_dispatch`, `awaiting_911`, `emergency_911_assisted` |
+| `POST /api/events` | Ingesta REST (ESP32, cámara, scripts) |
+| `POST /api/911/confirm` | Confirmación humana del escalamiento `{id, confirmado, operador}` |
+| `GET /api/bitacora?limite=50` | Últimos eventos con decisión y mensaje del locutor |
+| `GET /health` | Estado, clientes conectados, servidores MCP |
+| `GET /api/mcp/tools/{srv}` · `POST /api/mcp/call` | Puente MCP por REST |
+
+## Consola Orbe 3D
+
+- Orbe wireframe con marcas por zona en su GPS real; cada evento pulsa y lanza un anillo del color de su severidad.
+- El locutor de la consola **habla** cada `action_dispatch` (voz del navegador, español).
+- Tarjetas de 911 pendientes con botón de confirmación (nada se emite sin el operador).
+- Botón de pánico manual (evento `emergency` desde la consola).
+
+## Seguridad
+
+- Todo pensado para red local/VPN (WireGuard/Tailscale). No abras el 8080 a Internet.
+- `API_KEY_*` y `GEMINI_API_KEY` viven solo en `.env` (no está en el repo).
+- El 911 siempre exige confirmación humana explícita.
+
+## Estructura
+
+```
+sonoradio-perimeter-multisystem/
+├── .env.example
+├── README.md
+├── core-orchestrator/   main.py · rules_engine.py · llm_router.py · mcp_bridge.py
+├── audio-deterrence/    mixer.py
+├── edge-hardware/       esp32_perimeter.ino · camera_watcher.py
+└── web-orb-ui/          index.html · bus-client.js
+```

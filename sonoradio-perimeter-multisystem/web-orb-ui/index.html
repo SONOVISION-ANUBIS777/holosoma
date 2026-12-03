@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SonoRadio Perimeter — Orbe 3D del Perímetro</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:system-ui,sans-serif;background:#05070f;color:#eef0ff;overflow:hidden}
+  #escena{position:fixed;inset:0}
+  .panel{position:fixed;top:14px;right:14px;width:340px;max-height:calc(100vh - 28px);overflow-y:auto;
+         background:rgba(10,13,25,.92);border:1px solid #262c52;border-radius:14px;padding:14px;z-index:5}
+  .panel h1{font-size:.95rem;margin-bottom:2px}
+  .panel .sub{font-size:.72rem;color:#9aa0c8;margin-bottom:10px}
+  .estado{font-size:.72rem;color:#06d6a0;margin-bottom:10px}
+  .estado.bajando{color:#ff2e63}
+  .evento{border:1px solid #262c52;border-radius:10px;padding:8px 10px;margin-bottom:8px;font-size:.78rem;line-height:1.45}
+  .evento .cab{display:flex;justify-content:space-between;font-weight:700;margin-bottom:2px}
+  .sev-info,.sev-low{color:#06d6a0}.sev-medium{color:#ffd166}.sev-high{color:#ff9f43}.sev-emergency{color:#ff2e63}
+  .mensaje{color:#9aa0c8;font-style:italic;margin-top:3px}
+  .boton911{margin-top:6px;width:100%;border:none;border-radius:8px;padding:8px;font-weight:800;cursor:pointer;
+            background:linear-gradient(135deg,#ff2e63,#c9184a);color:#fff}
+  .leyenda{position:fixed;left:14px;bottom:14px;background:rgba(10,13,25,.9);border:1px solid #262c52;
+           border-radius:12px;padding:10px 14px;font-size:.72rem;color:#9aa0c8;z-index:5;line-height:1.7}
+  .bola{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+  #btnPanico{position:fixed;left:14px;top:14px;z-index:5;border:none;border-radius:12px;padding:12px 18px;
+             font-weight:900;cursor:pointer;background:linear-gradient(135deg,#ff2e63,#7b2cbf);color:#fff}
+</style>
+</head>
+<body>
+<div id="escena"></div>
+<button id="btnPanico">🚨 BOTÓN DE PÁNICO</button>
+
+<div class="panel">
+  <h1>SONO RADIO PERIMETER</h1>
+  <div class="sub">Orbe del perímetro · eventos en tiempo real · escalamiento 911 asistido</div>
+  <div class="estado" id="estado">Conectando al bus…</div>
+  <div id="bitacora"></div>
+</div>
+
+<div class="leyenda">
+  <span class="bola" style="background:#06d6a0"></span>info/low &nbsp;
+  <span class="bola" style="background:#ffd166"></span>medium &nbsp;
+  <span class="bola" style="background:#ff9f43"></span>high &nbsp;
+  <span class="bola" style="background:#ff2e63"></span>emergency<br>
+  Arrastra para girar · rueda para acercar · cada marca es una zona GPS real
+</div>
+
+<script src="https://unpkg.com/three@0.128.0/build/three.min.js"></script>
+<script src="bus-client.js"></script>
+<script>
+"use strict";
+/* ---------- escena Three.js: orbe del perímetro ---------- */
+const COLORES = { info: 0x06d6a0, low: 0x06d6a0, medium: 0xffd166, high: 0xff9f43, emergency: 0xff2e63 };
+const RADIO = 5;
+const escena = new THREE.Scene();
+const camara = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 100);
+camara.position.set(0, 2, 13);
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(devicePixelRatio);
+document.getElementById("escena").appendChild(renderer.domElement);
+
+escena.add(new THREE.AmbientLight(0x8888aa, 0.9));
+const luz = new THREE.PointLight(0xffffff, 1.2); luz.position.set(6, 6, 8); escena.add(luz);
+
+const orbe = new THREE.Mesh(
+  new THREE.SphereGeometry(RADIO, 48, 48),
+  new THREE.MeshBasicMaterial({ color: 0x262c52, wireframe: true, transparent: true, opacity: 0.35 })
+);
+escena.add(orbe);
+escena.add(new THREE.Mesh(new THREE.SphereGeometry(RADIO - 0.05, 48, 48),
+  new THREE.MeshBasicMaterial({ color: 0x0b0d17, transparent: true, opacity: 0.9 })));
+
+const marcas = new Map(); // zona -> mesh
+function latLonAxyz(lat, lon, r) {
+  const phi = (90 - lat) * Math.PI / 180, theta = (lon + 180) * Math.PI / 180;
+  return new THREE.Vector3(-r * Math.sin(phi) * Math.cos(theta), r * Math.cos(phi), r * Math.sin(phi) * Math.sin(theta));
+}
+function marcar(zona, lat, lon, severidad) {
+  let m = marcas.get(zona);
+  const color = COLORES[severidad] || 0x9aa0c8;
+  if (!m) {
+    m = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 16), new THREE.MeshBasicMaterial({ color }));
+    escena.add(m);
+    marcas.set(zona, m);
+  }
+  m.material.color.setHex(color);
+  m.position.copy(latLonAxyz(lat, lon, RADIO + 0.2));
+  m.userData.pulso = 1.6;
+}
+function anillo(zona, lat, lon, severidad) {
+  const g = new THREE.RingGeometry(0.3, 0.42, 32);
+  const a = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: COLORES[severidad] || 0x9aa0c8, side: THREE.DoubleSide, transparent: true }));
+  a.position.copy(latLonAxyz(lat, lon, RADIO + 0.25));
+  a.lookAt(0, 0, 0);
+  escena.add(a);
+  const m = marcas.get(zona);
+  if (m) m.userData.anillo = a;
+  setTimeout(() => escena.remove(a), 6000);
+}
+
+(function animar() {
+  requestAnimationFrame(animar);
+  orbe.rotation.y += 0.0012;
+  marcas.forEach((m) => {
+    const s = 1 + 0.25 * Math.sin(Date.now() / 200) * (m.userData.pulso || 0);
+    m.scale.setScalar(s);
+    if (m.userData.pulso > 0) m.userData.pulso = Math.max(0, m.userData.pulso - 0.01);
+  });
+  renderer.render(escena, camara);
+})();
+addEventListener("resize", () => {
+  camara.aspect = innerWidth / innerHeight; camara.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+/* ---------- voz del locutor en la consola ---------- */
+function hablar(texto) {
+  if (!("speechSynthesis" in window) || !texto) return;
+  const f = new SpeechSynthesisUtterance(texto);
+  const voces = speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith("es"));
+  if (voces.length) { f.voice = voces.find((v) => /neural/i.test(v.name)) || voces[0]; f.lang = voces[0].lang; }
+  f.rate = 1.05; f.pitch = 1.05;
+  speechSynthesis.speak(f);
+}
+
+/* ---------- bitácora y 911 ---------- */
+const bitacora = document.getElementById("bitacora");
+function tarjeta(html) {
+  const d = document.createElement("div");
+  d.className = "evento"; d.innerHTML = html;
+  bitacora.prepend(d);
+  while (bitacora.children.length > 30) bitacora.removeChild(bitacora.lastChild);
+  return d;
+}
+
+const bus = new BusCliente(
+  new URLSearchParams(location.search).get("ws") || "ws://localhost:8080/ws/bus",
+  new URLSearchParams(location.search).get("http") || "http://localhost:8080"
+);
+bus.on("abierto", () => { const e = document.getElementById("estado"); e.textContent = "● Conectado al bus del perímetro"; e.classList.remove("bajando"); });
+bus.on("cerrado", () => { const e = document.getElementById("estado"); e.textContent = "✖ Bus desconectado, reintentando…"; e.classList.add("bajando"); });
+
+bus.on("perimeter_event", (m) => {
+  const lat = Number(m.lat) || 19.4326 + (Math.random() - 0.5) * 0.01;
+  const lon = Number(m.lon) || -99.1332 + (Math.random() - 0.5) * 0.01;
+  marcar(m.zone, lat, lon, m.severity);
+  anillo(m.zone, lat, lon, m.severity);
+  tarjeta(`<div class="cab"><span>${m.zone}</span><span class="sev-${m.severity}">${m.severity}</span></div>
+           <div>${m.role_context} · confianza ${(100 * (m.confidence || 0)).toFixed(0)}% · ${m.detail || ""}</div>`);
+});
+
+bus.on("action_dispatch", (m) => {
+  hablar(m.mensaje);
+  tarjeta(`<div class="cab"><span>▶ DESPACHO ${m.zone}</span><span class="sev-${m.severity}">L${m.deterrence_level}</span></div>
+           <div>${m.motivo || ""} · ${m.ruta_llm || ""}</div><div class="mensaje">"${m.mensaje}"</div>`);
+});
+
+bus.on("awaiting_911", (m) => {
+  const t = tarjeta(`<div class="cab"><span>🚨 911 ASISTIDO · ${m.zona}</span><span class="sev-emergency">PENDIENTE</span></div>
+                     <div>${m.detalle || ""}</div>`);
+  const b = document.createElement("button");
+  b.className = "boton911"; b.textContent = "CONFIRMAR ESCALAMIENTO AL 911";
+  b.onclick = async () => {
+    b.disabled = true; b.textContent = "Confirmando…";
+    const r = await bus.confirmar911(m.id, true, "orbe-3d");
+    b.textContent = r.emitido ? "✔ EMITIDO AL 911" : "Descartado";
+    b.style.background = r.emitido ? "linear-gradient(135deg,#06d6a0,#0a8f6c)" : "#262c52";
+  };
+  t.appendChild(b);
+  hablar("Emergencia en " + m.zona + ". Confirma el escalamiento al nueve uno uno.");
+});
+
+bus.on("emergency_911_assisted", (m) => {
+  tarjeta(`<div class="cab"><span>📞 911 EMITIDO</span><span class="sev-emergency">${m.zone}</span></div>
+           <div>Operador: ${m.operador || "consola"}</div>`);
+});
+
+/* botón de pánico: evento emergency real desde la consola */
+document.getElementById("btnPanico").onclick = () => {
+  const lat = Number(localStorage.getItem("sonoLat")) || 19.4326;
+  const lon = Number(localStorage.getItem("sonoLon")) || -99.1332;
+  bus.reportarEvento({ zone: "consola", role_context: "resident", severity: "emergency",
+                       confidence: 1.0, detail: "Botón de pánico manual", lat, lon });
+};
+
+bus.conectar();
+if ("speechSynthesis" in window) speechSynthesis.getVoices(); // precarga de voces
+</script>
+</body>
+</html>
