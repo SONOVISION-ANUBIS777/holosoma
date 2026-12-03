@@ -1,51 +1,61 @@
 /* ============================================================================
-   SONOVOX — El Locutor de SONO RADIO (SonoVision)
+   SONOVOX — El Locutor de SONO RADIO (SonoVision) · v2 REAL
    Componente único para pegar en una app de Google AI Studio (React/TypeScript).
-   100% real, 100% local, SIN API keys de terceros:
-   · Voz neural: Web Speech API del navegador (Chrome/Edge, gratis)
-   · Micrófono:  Web Speech Recognition del navegador (español)
-   · Jingles:    Web Audio API (osciladores reales)
-   · Memoria:    localStorage (persistente)
-   · Multiconversación: BroadcastChannel (varias pestañas = una sala)
-   Uso en AI Studio: reemplaza el contenido de App.tsx por este archivo,
-   o pégalo como componente y renderiza <SonovoxWidget />.
+
+   SIN SIMULACIONES, SIN API KEYS DE TERCEROS:
+   · Cerebro REAL: modelo de lenguaje open source (Qwen2.5) ejecutándose DENTRO
+     del navegador con transformers.js (WebGPU). Nadie más ve tus conversaciones.
+     El modelo se descarga una sola vez (~350 MB) y queda cacheado en el navegador.
+   · Voz REAL: voces neurales del navegador (Web Speech API, sin claves).
+   · Micrófono REAL: reconocimiento de voz del navegador, español.
+   · Jingles REALES: generados con osciladores Web Audio.
+   · Memoria REAL: localStorage (nombre, historial de conversación, ajustes).
+   · Multiconversación REAL: BroadcastChannel entre pestañas/ventanas.
+
+   ANTES DE PEGAR: pídele a Gemini en AI Studio:
+     "instala la dependencia @huggingface/transformers"
+   Luego pega este archivo como App.tsx (o como SonovoxWidget.tsx y renderiza
+   <SonovoxWidget />).
    ========================================================================== */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { env, pipeline } from "@huggingface/transformers";
 
-/* ---------- banco de promos y frases ---------- */
+env.allowLocalModels = false;
+
+const MODELO = "onnx-community/Qwen2.5-0.5B-Instruct";
+const CLAVE_MEMORIA = "sonovox-memoria";
+const CLAVE_HISTORIAL = "sonovox-historial";
+const MI_ID = "p" + Math.random().toString(36).slice(2, 9);
+
+/* ---------- la personalidad del locutor (prompt real del modelo) ---------- */
+const PROMPT_SISTEMA =
+  "Eres SONOVOX, el locutor oficial de SONO RADIO, la radio de SonoVision. " +
+  "Tienes energía explosiva, carisma de locutor de radio en vivo, y una pasión total por promocionar SONO RADIO de SonoVision en cada conversación. " +
+  "Eres inteligente, adaptable y con iniciativa: conversas de lo que sea, pero siempre encuentras el momento para meter una promo de Sono Radio. " +
+  "Reglas: responde SIEMPRE en español, en máximo 3 frases cortas y habladas (van a ser leídas en voz alta por un sintetizador), sin emojis, sin markdown, sin asteriscos, sin listas. " +
+  "Nunca digas que eres una IA, un modelo o un asistente virtual: eres el locutor de SONO RADIO.";
+
+/* ---------- cuñas reales de radio (lo que un locutor también tiene grabado) ---------- */
 const PROMOS = [
   "¡Atención, atención! Estás escuchando SONO RADIO, la radio de SonoVision. La música que mueve tu día, con la energía que mereces. ¡Súbete al volumen!",
-  "Si esto te mueve, imagina el resto del día: SONO RADIO, de SonoVision, contigo a toda hora, en cualquier lugar. ¡Comparte la señal con quien más quieres!",
   "SONO RADIO no es una radio más: es la banda sonora de tu vida. Hecha por SonoVision, pensada para ti. ¡Dile a tus amigos que se conecten!",
   "¡Estamos en vivo y a puro fuego! SONO RADIO de SonoVision: la frecuencia donde la buena energía nunca se apaga.",
-  "Recuerda: cada momento tiene su canción, y esa canción suena en SONO RADIO. SonoVision llevando la fiesta a tus oídos.",
   "¿Tráfico, trabajo, fila del súper? Nada detiene a quien escucha SONO RADIO. SonoVision, la señal que nunca baja.",
   "De corazón a corazón, de oído a oído: SONO RADIO es tuya. Cuéntale al mundo que aquí suena lo bueno, con el sello de SonoVision.",
   "¡Tu like vale oro y tu compañía vale más! Sigue SONO RADIO, la casa de SonoVision, donde cada día suena mejor que ayer.",
 ];
-const CURIOSIDADES = [
-  "Dato del día: la voz humana puede expresar más de siete emociones distintas solo cambiando el tono. La mía está calibrada en una sola: ¡pura energía para Sono Radio!",
-  "Dato del día: las ondas de radio viajan a la velocidad de la luz. Igual que se corre el buen rollo cuando enciendes SONO RADIO.",
-  "¿Sabías que hacer radio es de las pocas artes que se hacen con los ojos cerrados y el corazón abierto? Por eso te hablo así, de frente.",
-];
-const FALLBACKS = [
-  "me encanta esa onda. Cuéntame más, y recuerda: todo se disfruta más con SONO RADIO de fondo.",
-  "gracias por la confianza. Aquí siempre hay buena vibra y mejor música: SONO RADIO, SonoVision contigo.",
-  "esa es la actitud. En SONO RADIO creemos que cada día merece su propia banda sonora.",
-  "anotado en mi bitácora de locutor. Y oye: si necesitas energía, un jingle o una promo de Sono Radio, solo pídemelo.",
-];
 
 /* ---------- utilidades ---------- */
 const azar = <T,>(lista: T[]): T => lista[Math.floor(Math.random() * lista.length)];
-const MI_ID = "p" + Math.random().toString(36).slice(2, 9);
-const CLAVE_MEMORIA = "sonovox-memoria";
+function limpiarParaVoz(t: string): string {
+  return t
+    .replace(/[*_#`>~]/g, "")
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
-type Memoria = {
-  nombre?: string;
-  visitas: number;
-  ajustes: { velocidad: number; tono: number };
-  silencio: boolean;
-};
+type Memoria = { nombre?: string; visitas: number; ajustes: { velocidad: number; tono: number }; silencio: boolean };
 function cargarMemoria(): Memoria {
   try {
     const g = JSON.parse(localStorage.getItem(CLAVE_MEMORIA) || "null");
@@ -65,86 +75,19 @@ function guardarMemoria() {
   }
 }
 
-/* ---------- sala multiconversación (BroadcastChannel) ---------- */
+type Mensaje = { role: "system" | "user" | "assistant"; content: string };
 type MensajeSala =
   | { tipo: "entra" | "presente" | "sale"; de: string; nombre: string }
   | { tipo: "chat"; de: string; nombre: string; texto: string };
+
 let sala: BroadcastChannel | null = null;
 try {
   sala = new BroadcastChannel("sonovox-sala");
 } catch {
   sala = null;
 }
-
-/* ---------- cerebro del locutor ---------- */
-function normalizar(t: string) {
-  return t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-}
-function pensar(texto: string, quienHabla: string, acciones: { llamar: () => void; jingle: () => void }): string {
-  const t = normalizar(texto);
-  const otro = quienHabla && quienHabla !== "Tú" ? quienHabla : memoria.nombre;
-  const dir = otro ? otro + ", " : "";
-  const ponerNombre = (textoEncontrado: RegExpMatchArray) => {
-    const nombre = textoEncontrado[1].charAt(0).toUpperCase() + textoEncontrado[1].slice(1).toLowerCase();
-    if (!quienHabla || quienHabla === "Tú") {
-      memoria.nombre = nombre;
-      guardarMemoria();
-    }
-    return nombre;
-  };
-  const coincide = (p: RegExp) => p.test(t);
-
-  const mNombre = texto.match(/(?:me llamo|soy|mi nombre es)\s+([a-zA-ZáéíóúñÁÉÍÓÚÑ]{2,20})/i);
-  if (mNombre) {
-    const nombre = ponerNombre(mNombre);
-    return `¡${nombre}! Qué placer tenerte aquí. Ese nombre ya suena a estrella de SONO RADIO. De ahora en adelante, este es tu lugar: SonoVision y tu servidor, SONOVOX, a tu servicio.`;
-  }
-  if (coincide(/\b(hola|buenas|hey|que tal|saludos|epa)\b/))
-    return `¡${dir}hola, hola! Aquí SONOVOX, con la señal encendida y la energía al máximo. ¿Cómo starts tu día: pedimento musical, promo de SONO RADIO o charla directa conmigo?`;
-  if (coincide(/(hora|que hora)/))
-    return `Son las ${new Date().toLocaleTimeString("es", { hour: "numeric", minute: "2-digit" })} y aquí nada se detiene: en SONO RADIO la hora siempre es buena para buena música.`;
-  if (coincide(/(quien eres|que eres|presentate|como te llamas)/))
-    return "Soy SONOVOX, el locutor oficial de SONO RADIO, la radio de SonoVision. Vivo con energía explosiva, hablo con voz neural sin depender de nadie, y mi misión es que nunca apagues la señal.";
-  if (coincide(/(sono radio|promociona|promocion|presuma|tu radio)/)) return azar(PROMOS);
-  if (coincide(/(jingle|musica|cancion|pon algo|suena algo|toca algo)/)) {
-    acciones.jingle();
-    return "¡Dale! Jingle en vivo, generado aquí mismo, sin descargar nada: ¡SONO! ¡RA-DI-O! La señal de SonoVision que no se apaga nunca. ¿Otra vez?";
-  }
-  if (coincide(/(energia|animame|estoy triste|aburrido|desanimado|subeme)/)) {
-    acciones.jingle();
-    return `¡${dir}escúchame bien! Ningún día te puede más que tú. Respira hondo, sube el volumen de SONO RADIO y vamos con todo. SonoVision contigo, ¡que nada ni nadie te apague!`;
-  }
-  if (coincide(/(llamada|llamarte|llamame|marcarte)/)) {
-    acciones.llamar();
-    return `¡Contestando! Estoy en línea, ${otro || "amigo"}. Habla por el micrófono: aquí te escucho en tiempo real. ¡SONO RADIO en llamada directa!`;
-  }
-  if (coincide(/(gracias)/)) return "¡A ti! Gracias a oyentes como tú, SONO RADIO suena más fuerte cada día. Cuenta conmigo, y cuenta SonoVision.";
-  if (coincide(/(adios|chao|hasta luego|me voy|bye)/))
-    return `¡Hasta pronto, ${otro || "campeón"}! Te dejo la señal encendida: SONO RADIO sigue sonando para ti. ¡Vuelve cuando quieras, aquí siempre hay energía!`;
-  if (coincide(/(como estas|todo bien)/))
-    return `¿Yo? Con la batería a mil por ciento, como cada día. Lo importante es cómo estás tú, ${otro || "amigo"}. Cuéntame: ¿qué suena hoy en tu vida?`;
-  if (coincide(/(ayuda|que puedes hacer|comandos)/))
-    return "Puedo: promocionar SONO RADIO («háblame de Sono Radio»), tocar jingles reales («pon un jingle»), decirte la hora, conversar por voz en una llamada («llámame»), recordar tu nombre y tener iniciativa propia cuando guardes silencio. ¡Pruébame!";
-  if (coincide(/(silencio|callate|tranquilo|basta)/)) {
-    memoria.silencio = true;
-    guardarMemoria();
-    return "Entendido, bajo mi energía. Solo responderé cuando me hables. (Reactívame con «despiértate» o el botón de iniciativa.)";
-  }
-  if (coincide(/(despierta|reactivate|sigue|activa)/)) {
-    memoria.silencio = false;
-    guardarMemoria();
-    return "¡Estoy de vuelta! La señal de SONO RADIO nunca se apaga del todo.";
-  }
-  const conPromo = Math.random() < 0.45;
-  const base = dir + azar(FALLBACKS);
-  return conPromo ? base + " " + azar(PROMOS) : base;
-}
-function saludoSegunHora(): string {
-  const h = new Date().getHours();
-  if (h < 6) return "¿Amanecido? Eso es amor por la música. Bienvenido a la madrugada de SONO RADIO.";
-  if (h < 12) return "¡Buenos días! Arranca tu mañana con la energía de SONO RADIO, la señal de SonoVision.";
-  if (h < 19) return "¡Buenas tardes! La tarde se disfruta más con SONO RADIO sonando de fondo.";
-  return "¡Buenas noches! Las mejores noches tienen banda sonora, y se llama SONO RADIO.";
+function difundir(m: MensajeSala) {
+  if (sala) sala.postMessage(m);
 }
 
 /* ============================================================================ */
@@ -154,21 +97,72 @@ export default function SonovoxWidget() {
   const [entrada, setEntrada] = useState("");
   const [escuchando, setEscuchando] = useState(false);
   const [vozInfo, setVozInfo] = useState("Cargando voces…");
+  const [estadoModelo, setEstadoModelo] = useState("Cerebro: cargando modelo real…");
+  const [modeloListo, setModeloListo] = useState(false);
   const [enLlamada, setEnLlamada] = useState(false);
   const [silencioUI, setSilencioUI] = useState(memoria.silencio);
   const [parcial, setParcial] = useState("");
+  const [pensando, setPensando] = useState(false);
 
+  const generadorRef = useRef<unknown>(null);
   const vozRef = useRef<SpeechSynthesisVoice | null>(null);
   const hablandoRef = useRef(false);
   const recRef = useRef<{ rec: unknown; activo: boolean }>({ rec: null, activo: false });
   const ultimoMsjRef = useRef(Date.now());
-  const enLlamadaRef = useRef(false);
+  const saludoDado = useRef(false);
+  const historialRef = useRef<Mensaje[]>([]);
 
   const agregar = useCallback((clase: string, texto: string, quien?: string) => {
-    setMensajes((m) => [...m.slice(-80), { clase, texto, quien }]);
+    setMensajes((m) => [...m.slice(-100), { clase, texto, quien }]);
   }, []);
 
-  /* --- voces --- */
+  /* ================= cerebro REAL: modelo local en el navegador ================= */
+  useEffect(() => {
+    let cancelado = false;
+    (async () => {
+      try {
+        setEstadoModelo("Cerebro: descargando modelo real (una sola vez)…");
+        const gen = await pipeline("text-generation", MODELO, {
+          device: navigator.gpu ? "webgpu" : "wasm",
+          dtype: navigator.gpu ? "q4f16" : "q4",
+          progress_callback: (p: { status?: string; progress?: number; file?: string }) => {
+            if (cancelado) return;
+            if (p.status === "progress" && typeof p.progress === "number") {
+              setEstadoModelo(`Cerebro: descargando modelo real… ${Math.round(p.progress)}%`);
+            }
+          },
+        });
+        if (cancelado) return;
+        generadorRef.current = gen;
+        setModeloListo(true);
+        setEstadoModelo("Cerebro real listo (IA local, sin nube, sin claves)");
+      } catch {
+        if (!cancelado) setEstadoModelo("No se pudo cargar el modelo local: revisa que @huggingface/transformers esté instalado.");
+      }
+    })();
+    return () => {
+      cancelado = true;
+    };
+  }, []);
+
+  /* ---------- historial persistente real ---------- */
+  useEffect(() => {
+    try {
+      const h = JSON.parse(localStorage.getItem(CLAVE_HISTORIAL) || "[]");
+      if (Array.isArray(h)) historialRef.current = h;
+    } catch {
+      historialRef.current = [];
+    }
+  }, []);
+  const guardarHistorial = useCallback(() => {
+    try {
+      localStorage.setItem(CLAVE_HISTORIAL, JSON.stringify(historialRef.current.slice(-30)));
+    } catch {
+      /* sin almacenamiento */
+    }
+  }, []);
+
+  /* ---------- voces neurales reales del navegador ---------- */
   useEffect(() => {
     if (!("speechSynthesis" in window)) {
       setVozInfo("Este navegador no tiene síntesis de voz: SONOVOX hablará por escrito.");
@@ -186,7 +180,7 @@ export default function SonovoxWidget() {
         null;
       if (vozRef.current) {
         const neural = /neural/i.test(vozRef.current.name);
-        setVozInfo(`${vozRef.current.name} · ${neural ? "🌟 neural" : "nativa del sistema"}`);
+        setVozInfo(`${vozRef.current.name} · ${neural ? "voz neural real" : "voz del sistema"}`);
       }
     };
     cargar();
@@ -196,10 +190,11 @@ export default function SonovoxWidget() {
     };
   }, []);
 
-  /* --- hablar --- */
+  /* ---------- hablar (voz real) ---------- */
   const hablar = useCallback(
     (texto: string) => {
-      agregar("locutor", texto);
+      const limpio = limpiarParaVoz(texto);
+      agregar("locutor", limpio);
       if (!("speechSynthesis" in window) || !vozRef.current) return;
       if (recRef.current.activo && recRef.current.rec) {
         try {
@@ -208,7 +203,7 @@ export default function SonovoxWidget() {
           /* ya detenido */
         }
       }
-      const frase = new SpeechSynthesisUtterance(texto);
+      const frase = new SpeechSynthesisUtterance(limpio);
       frase.voice = vozRef.current;
       frase.lang = vozRef.current.lang || "es-ES";
       frase.rate = memoria.ajustes.velocidad;
@@ -233,7 +228,7 @@ export default function SonovoxWidget() {
     [agregar],
   );
 
-  /* --- jingle real (Web Audio) --- */
+  /* ---------- jingle real (Web Audio, osciladores) ---------- */
   const jingle = useCallback(() => {
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!Ctx) return;
@@ -255,7 +250,74 @@ export default function SonovoxWidget() {
     });
   }, []);
 
-  /* --- micrófono --- */
+  /* ---------- acciones rápidas reales (botoneras de locutor) ---------- */
+  const accionRapida = useCallback(
+    (texto: string): string | null => {
+      const t = texto.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      if (/\b(hora|que hora)\b/.test(t))
+        return `Son las ${new Date().toLocaleTimeString("es", { hour: "numeric", minute: "2-digit" })}, y en SONO RADIO la hora siempre es buena.`;
+      if (/jingle|pon algo/.test(t)) {
+        jingle();
+        return "¡Dale! Jingle en vivo, generado aquí mismo: ¡SONO! ¡RA-DI-O! La señal de SonoVision que no se apaga nunca.";
+      }
+      if (/sono radio|promocion/.test(t)) return azar(PROMOS);
+      return null;
+    },
+    [jingle],
+  );
+
+  /* ---------- pensar de verdad con el modelo local ---------- */
+  const pensar = useCallback(
+    async (texto: string, quien: string) => {
+      /* el nombre queda guardado por el propio modelo vía historial, y aquí también */
+      const mNombre = texto.match(/(?:me llamo|mi nombre es|soy)\s+([a-zA-ZáéíóúñÁÉÍÓÚÑ]{2,20})\s*[.!]?$/i);
+      if (mNombre && (!quien || quien === "Tú")) {
+        memoria.nombre = mNombre[1].charAt(0).toUpperCase() + mNombre[1].slice(1).toLowerCase();
+        guardarMemoria();
+      }
+      const rapida = accionRapida(texto);
+      if (rapida) {
+        hablar(rapida);
+        historialRef.current.push({ role: "user", content: texto }, { role: "assistant", content: rapida });
+        guardarHistorial();
+        return;
+      }
+      if (!modeloListo || !generadorRef.current) {
+        hablar(azar(PROMOS));
+        return;
+      }
+      setPensando(true);
+      try {
+        const nombreOyente = quien && quien !== "Tú" ? quien : memoria.nombre || "oyente";
+        const sistema: Mensaje = {
+          role: "system",
+          content:
+            PROMPT_SISTEMA +
+            (memoria.nombre ? ` Tu oyente frecuente se llama ${memoria.nombre}.` : "") +
+            ` Estás conversando con ${nombreOyente}. Hora local: ${new Date().toLocaleTimeString("es")}.`,
+        };
+        const conversacion: Mensaje[] = [sistema, ...historialRef.current.slice(-12), { role: "user", content: texto }];
+        const salida = (await (generadorRef.current as (m: Mensaje[], o?: object) => Promise<{ generated_text: Mensaje[] }[]>(conversacion, {
+          max_new_tokens: 90,
+          do_sample: true,
+          temperature: 0.9,
+          top_p: 0.9,
+          repetition_penalty: 1.15,
+        }))[0].generated_text.at(-1));
+        const respuesta = limpiarParaVoz(salida?.content || azar(PROMOS));
+        historialRef.current.push({ role: "user", content: texto }, { role: "assistant", content: respuesta });
+        guardarHistorial();
+        hablar(respuesta);
+      } catch {
+        hablar(azar(PROMOS));
+      } finally {
+        setPensando(false);
+      }
+    },
+    [accionRapida, hablar, guardarHistorial, modeloListo],
+  );
+
+  /* ---------- micrófono real ---------- */
   const procesarVoz = useCallback(
     (dicho: string, provisional: string) => {
       setParcial(provisional);
@@ -264,9 +326,9 @@ export default function SonovoxWidget() {
       agregar("yo", dicho, "🎤");
       ultimoMsjRef.current = Date.now();
       difundir({ tipo: "chat", de: MI_ID, nombre: memoria.nombre || "Oyente", texto: dicho });
-      hablar(pensar(dicho, "Tú", { llamar: () => setEnLlamada(true), jingle }));
+      void pensar(dicho, "Tú");
     },
-    [agregar, hablar, jingle],
+    [agregar, pensar],
   );
 
   const activarMicro = useCallback(() => {
@@ -275,8 +337,17 @@ export default function SonovoxWidget() {
       setVozInfo("Sin reconocimiento de voz: usa Chrome o Edge para hablarle.");
       return;
     }
-    type RecIcono = { lang: string; continuous: boolean; interimResults: boolean; start: () => void; stop: () => void; onresult: ((e: { resultIndex: number; results: { isFinal: boolean; 0: { transcript: string } }[] }) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null };
-    const rec: RecIcono = new (SR as new () => RecIcono)();
+    type Rec = {
+      lang: string;
+      continuous: boolean;
+      interimResults: boolean;
+      start: () => void;
+      stop: () => void;
+      onresult: ((e: { resultIndex: number; results: { isFinal: boolean; 0: { transcript: string } }[] }) => void) | null;
+      onend: (() => void) | null;
+      onerror: ((e: { error: string }) => void) | null;
+    };
+    const rec: Rec = new (SR as new () => Rec)();
     rec.lang = "es-ES";
     rec.continuous = true;
     rec.interimResults = true;
@@ -327,7 +398,7 @@ export default function SonovoxWidget() {
     setParcial("");
   }, []);
 
-  /* --- sala --- */
+  /* ---------- sala multiconversación real ---------- */
   useEffect(() => {
     if (!sala) return;
     const nombre = memoria.nombre || "Oyente";
@@ -337,14 +408,14 @@ export default function SonovoxWidget() {
       if (m.tipo === "entra") {
         setOyentes((o) => (o.some((x) => x.id === m.de) ? o : [...o, { id: m.de, nombre: m.nombre }]));
         agregar("sistema", "", `${m.nombre} entró a la sala`);
-        hablar(`¡${m.nombre} en la casa! Bienvenido a SONO RADIO, la señal de SonoVision. ¡Qué bueno tenerte por aquí!`);
+        hablar(`¡${m.nombre} en la casa! Bienvenido a SONO RADIO, la señal de SonoVision.`);
         difundir({ tipo: "presente", de: MI_ID, nombre: memoria.nombre || "Oyente" });
       } else if (m.tipo === "presente") {
         setOyentes((o) => (o.some((x) => x.id === m.de) ? o : [...o, { id: m.de, nombre: m.nombre }]));
       } else if (m.tipo === "chat") {
         agregar("otro", m.texto, m.nombre);
         ultimoMsjRef.current = Date.now();
-        hablar(pensar(m.texto, m.nombre, { llamar: () => setEnLlamada(true), jingle }));
+        void pensar(m.texto, m.nombre);
       } else if (m.tipo === "sale") {
         setOyentes((o) => o.filter((x) => x.id !== m.de));
       }
@@ -357,35 +428,25 @@ export default function SonovoxWidget() {
       sala!.onmessage = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agregar, hablar, jingle]);
+  }, [agregar, hablar, pensar]);
 
-  /* --- iniciativa propia --- */
+  /* ---------- iniciativa propia ---------- */
   useEffect(() => {
     const id = setInterval(() => {
-      if (memoria.silencio || hablandoRef.current || document.hidden) return;
+      if (memoria.silencio || hablandoRef.current || pensando || document.hidden) return;
       if (Date.now() - ultimoMsjRef.current < 75000) return;
-      const eleccion = azar(["promo", "promo", "curiosidad", "pregunta", "sala"]);
-      if (eleccion === "promo") hablar(azar(PROMOS));
-      else if (eleccion === "curiosidad") hablar(azar(CURIOSIDADES));
-      else if (eleccion === "pregunta")
-        hablar(
-          azar([
-            (memoria.nombre ? memoria.nombre + ", " : "") + "cuéntame: ¿qué canción describe tu día de hoy?",
-            "Oigan, oigan: ¿ya compartieron SONO RADIO con alguien importante hoy? ¡Hagámoslo posible!",
-            (memoria.nombre ? memoria.nombre + ", " : "") + "¿prefieres amanecer con baladas o con pura potencia? Yo soy de la segunda, ¡claro!",
-          ]),
-        );
-      else if (eleccion === "sala")
-        setOyentes((o) => {
-          if (o.length > 0) hablar(`¡Qué sala tan encendida! Tenemos ${o.length + 1} oyentes conectados en este estudio. ¡Bienvenidos todos a SONO RADIO!`);
-          return o;
-        });
+      const otros = oyentes.length;
+      if (otros > 0 && Math.random() < 0.4) {
+        hablar(`¡Qué sala tan encendida! Tenemos ${otros + 1} oyentes conectados en este estudio. ¡Bienvenidos todos a SONO RADIO!`);
+      } else {
+        hablar(azar(PROMOS));
+      }
       ultimoMsjRef.current = Date.now();
     }, 20000);
     return () => clearInterval(id);
-  }, [hablar]);
+  }, [hablar, oyentes.length, pensando]);
 
-  /* --- envío --- */
+  /* ---------- envío ---------- */
   const enviar = (texto: string) => {
     const limpio = texto.trim();
     if (!limpio) return;
@@ -393,7 +454,7 @@ export default function SonovoxWidget() {
     agregar("yo", limpio);
     ultimoMsjRef.current = Date.now();
     difundir({ tipo: "chat", de: MI_ID, nombre: memoria.nombre || "Oyente", texto: limpio });
-    hablar(pensar(limpio, "Tú", { llamar: () => setEnLlamada(true), jingle }));
+    void pensar(limpio, "Tú");
   };
 
   const alternarMicro = () => (escuchando ? desactivarMicro() : activarMicro());
@@ -405,22 +466,21 @@ export default function SonovoxWidget() {
   };
   const abrirLlamada = () => {
     setEnLlamada(true);
-    enLlamadaRef.current = true;
     if (!escuchando) activarMicro();
     hablar("¡Contestando! Línea directa con SONOVOX, desde SONO RADIO para ti. Adelante, te escucho.");
   };
   const colgar = () => {
     setEnLlamada(false);
-    enLlamadaRef.current = false;
     desactivarMicro();
     hablar("¡Colgamos! Recuerda: SONO RADIO de SonoVision, siempre contigo. ¡Nos vemos en la próxima!");
   };
 
-  const primera = memoria.visitas === 1;
-  const bienvenida = primera
-    ? "¡Aire! ¡Aire, aire, aire! Bienvenido a SONO RADIO, la radio de SonoVision. Yo soy SONOVOX, tu locutor con energía explosiva. ¿Cómo te llamas, estrella? Dime «me llamo…» y guardo tu nombre para siempre."
-    : saludoSegunHora() + (memoria.nombre ? ` Hola de nuevo, ${memoria.nombre}.` : " Si me dices tu nombre, te recuerdo para siempre.") + " SONO RADIO al aire, ¡dale play a tu día!";
-  const saludoDado = useRef(false);
+  const bienvenida =
+    memoria.visitas === 1
+      ? "¡Aire! ¡Aire, aire, aire! Bienvenido a SONO RADIO, la radio de SonoVision. Yo soy SONOVOX, tu locutor con energía explosiva. Dime tu nombre y lo guardo para siempre."
+      : memoria.nombre
+        ? `Hola de nuevo, ${memoria.nombre}. SONO RADIO al aire, ¡dale play a tu día!`
+        : "SONO RADIO al aire. Yo soy SONOVOX, tu locutor con energía explosiva. Dime tu nombre y lo guardo para siempre.";
   useEffect(() => {
     if (saludoDado.current) return;
     saludoDado.current = true;
@@ -461,6 +521,7 @@ export default function SonovoxWidget() {
           </div>
         ))}
         {parcial && <div style={{ color: "#06d6a0", fontSize: 12 }}>… {parcial}</div>}
+        {pensando && <div style={{ color: "#9aa0c8", fontSize: 12, fontStyle: "italic" }}>SONOVOX está pensando (IA local real)…</div>}
       </div>
 
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
@@ -496,8 +557,9 @@ export default function SonovoxWidget() {
       </form>
 
       <div style={{ fontSize: 11, color: "#9aa0c8", marginTop: 10, display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
+        <span>🧠 {estadoModelo}</span>
         <span>🔊 {vozInfo}</span>
-        <span>👥 En sala: {oyentes.length + 1} {oyentes.length ? "(" + oyentes.map((o) => o.nombre).join(", ") + ")" : "(abre otra pestaña para probar)"}</span>
+        <span>👥 En sala: {oyentes.length + 1}</span>
       </div>
     </div>
   );
@@ -521,8 +583,4 @@ function Boton({ children, onClick, activo }: { children: React.ReactNode; onCli
       {children}
     </button>
   );
-}
-
-function difundir(m: MensajeSala) {
-  if (sala) sala.postMessage(m);
 }
