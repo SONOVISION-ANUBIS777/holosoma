@@ -29,7 +29,15 @@ voz > sirena por zona, sin pisarse          esp32_perimeter.ino · camera_watche
 
 ## Puesta en marcha
 
+### Opción A — Docker (un comando)
+
 ```bash
+cp .env.example .env          # completa tus valores
+docker compose up -d --build
+# Orquestador: http://localhost:8080 · Consola Orbe 4D: http://localhost:5500
+```
+
+### Opción B — Manual
 # 1. Configura
 cp .env.example .env        # completa tus valores (GPS, URLs, llaves)
 
@@ -61,10 +69,11 @@ el sistema funciona 100 % sin nube. LLM de mayor calidad: `qwen2.5:7b` o `llama3
 | `GET /health` | Estado, clientes conectados, servidores MCP |
 | `GET /api/mcp/tools/{srv}` · `POST /api/mcp/call` | Puente MCP por REST |
 
-## Consola Orbe 3D
+## Consola Orbe 4D
 
-- Orbe wireframe con marcas por zona en su GPS real; cada evento pulsa y lanza un anillo del color de su severidad.
-- El locutor de la consola **habla** cada `action_dispatch` (voz del navegador, español).
+- **3D (espacio):** orbe wireframe con marcas por zona en su GPS real, con etiqueta de nombre; cada evento pulsa y lanza un anillo del color de su severidad, y deja estelas que se desvanecen con el tiempo.
+- **4D (tiempo):** línea de tiempo inferior — muévela para **viajar al pasado** y ver cómo estaba el perímetro en cualquier momento (carga también el histórico real desde la bitácora). El botón `● VIVO` regresa al presente.
+- El locutor de la consola **habla** cada `action_dispatch` (voz del navegador, español) y suena una **sirena real** (Web Audio) en niveles de disuasión 1 y 2.
 - Tarjetas de 911 pendientes con botón de confirmación (nada se emite sin el operador).
 - Botón de pánico manual (evento `emergency` desde la consola).
 
@@ -80,8 +89,10 @@ el sistema funciona 100 % sin nube. LLM de mayor calidad: `qwen2.5:7b` o `llama3
 sonoradio-perimeter-multisystem/
 ├── .env.example
 ├── README.md
-├── core-orchestrator/   main.py · rules_engine.py · llm_router.py · mcp_bridge.py
-├── audio-deterrence/    mixer.py
-├── edge-hardware/       esp32_perimeter.ino · camera_watcher.py
-└── web-orb-ui/          index.html · bus-client.js
+├── docker-compose.yml        # orquestador + orbe 4D, un comando
+├── core-orchestrator/        main.py · rules_engine.py · llm_router.py · mcp_bridge.py
+│                             Dockerfile · requirements.txt
+├── audio-deterrence/         mixer.py
+├── edge-hardware/            esp32_perimeter.ino · camera_watcher.py
+└── web-orb-ui/               index.html · bus-client.js
 ```
