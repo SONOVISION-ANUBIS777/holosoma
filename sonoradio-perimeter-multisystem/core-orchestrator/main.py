@@ -190,6 +190,7 @@ async def salud() -> dict:
         "clientes_ws": len(clientes_ws),
         "mcp": list(puente_mcp.servidores),
         "pendientes_911": len(_pendientes_911),
+        "gps": {"lat": float(os.environ.get("GPS_LAT", "0")), "lon": float(os.environ.get("GPS_LON", "0"))},
     }
 
 
@@ -274,6 +275,37 @@ async def bitacora(limite: int = 50) -> list[dict]:
     with _db() as con:
         filas = con.execute("SELECT * FROM bitacora ORDER BY id DESC LIMIT ?", (max(1, min(500, limite)),)).fetchall()
     return [dict(f) for f in filas]
+
+
+@app.get("/api/zonas")
+async def zonas() -> list[dict]:
+    """Conocimiento de la estructura: cada zona con su historial real y ubicación media."""
+    with _db() as con:
+        filas = con.execute(
+            """SELECT zona,
+                      COUNT(*) AS total,
+                      SUM(severidad = 'emergency') AS emergencias,
+                      SUM(severidad = 'high') AS altos,
+                      SUM(severidad = 'medium') AS medios,
+                      SUM(severidad = 'low') AS bajos,
+                      SUM(severidad = 'info') AS infos,
+                      MAX(ts) AS ultimo_ts,
+                      AVG(CASE WHEN lat != 0 OR lon != 0 THEN lat END) AS lat,
+                      AVG(CASE WHEN lat != 0 OR lon != 0 THEN lon END) AS lon,
+                      MAX(detalle) AS ultimo_detalle
+               FROM bitacora GROUP BY zona ORDER BY total DESC"""
+        ).fetchall()
+    return [dict(f) for f in filas]
+
+
+@app.get("/api/911/pendientes")
+async def pendientes_911() -> list[dict]:
+    ahora = time.time()
+    vivos = [(i, p) for i, p in _pendientes_911.items() if ahora - p["ts"] < 600]
+    return [
+        {"id": i, "zona": p["evento"].get("zone", "?"), "detalle": p["evento"].get("detail", ""), "ts": p["ts"]}
+        for i, p in vivos
+    ]
 
 
 # ---------------- Enjambre y VM en la nube ----------------

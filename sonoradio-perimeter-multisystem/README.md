@@ -105,6 +105,23 @@ python3 nodos/dot.py --n 5 --rutas ws://IP-DEL-ORQUESTADOR:8080/ws/bus --cap she
 - Tarjetas de 911 pendientes con botón de confirmación (nada se emite sin el operador).
 - Botón de pánico manual (evento `emergency` desde la consola).
 
+## Panel de Conocimiento e Inmersión (`web-orb-ui/mapa.html`)
+
+Mapa real del perímetro (OpenStreetMap, **sin claves ni costos**) que une el conocimiento de la
+estructura con la ejecución bidireccional:
+
+- **Conocimiento:** cada zona aparece como marcador con su historial real (`/api/zonas`),
+  coloreada por su severidad dominante y creciendo con sus eventos. Se centra solo en el GPS
+  base de tu `.env` (`GPS_LAT`/`GPS_LON`) o con `?lat=..&lon=..`.
+- **Recorrido inmersivo:** botón `▶ Recorrido` que vuela de zona en zona (estilo tour de ciudad)
+  con tarjeta de lugar y control de velocidad 0.5x–4x.
+- **Bidireccional:** desde la tarjeta de cada zona puedes reportar eventos reales (pasan por el
+  motor de reglas → locutor → disuasión → 911), pedir patrullas al enjambre y **fijar la
+  posición** de zonas que aún no tienen GPS (click en el mapa, se guarda localmente).
+- **Monitoreo:** feed en vivo de eventos, despachos y resultados del enjambre, tarjetas de 911
+  pendientes con confirmación humana (`/api/911/pendientes`), voz del locutor en la consola y
+  pulsos expandibles en el mapa por cada evento.
+
 ## Seguridad
 
 - Todo pensado para red local/VPN (WireGuard/Tailscale). No abras el 8080 a Internet.
@@ -123,5 +140,5 @@ sonoradio-perimeter-multisystem/
 ├── audio-deterrence/         mixer.py
 ├── edge-hardware/            esp32_perimeter.ino · camera_watcher.py
 ├── nodos/                    agente.py · malla.py · dot.py · vm_nube.py · requirements.txt
-└── web-orb-ui/               index.html · bus-client.js · enjambre.html
+└── web-orb-ui/               index.html · bus-client.js · enjambre.html · mapa.html
 ```

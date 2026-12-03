@@ -162,9 +162,73 @@ def pruebas_integracion() -> None:
             verificar(r.status_code == 400, "vm/arrancar sin .env devuelve 400 controlado")
 
 
-# ---------------- 3. Malla multi-ruta (rotación + buzón) ----------------
+# ---------------- 3. Panel de inmersión: conocimiento de zonas + 911 pendientes ----------------
+def pruebas_inmersion() -> None:
+    print("[3] Panel de inmersión (/api/zonas + /api/911/pendientes)")
+    import main as orquestador
+    from fastapi.testclient import TestClient
+    from rules_engine import MotorReglas
+
+    with tempfile.TemporaryDirectory() as tmp:
+        orquestador.DB = Path(tmp) / "db.sqlite"
+        orquestador.centro_enjambre = CentroEnjambre(orquestador.DB)
+        orquestador.centro_enjambre.init_db()
+        orquestador.agentes_ws.clear()
+        orquestador._pendientes_911.clear()
+        orquestador.motor = MotorReglas()  # cooldowns limpios
+
+        with TestClient(orquestador.app) as cliente:
+            cliente.post(
+                "/api/events",
+                json={
+                    "zone": "porton",
+                    "role_context": "unknown_intruder",
+                    "severity": "medium",
+                    "confidence": 0.9,
+                    "detail": "movimiento",
+                    "lat": 19.4326,
+                    "lon": -99.1332,
+                },
+            )
+            cliente.post(
+                "/api/events",
+                json={
+                    "zone": "porton",
+                    "role_context": "visitor",
+                    "severity": "low",
+                    "confidence": 0.8,
+                    "detail": "sombra",
+                },
+            )
+            r = cliente.post(
+                "/api/events",
+                json={
+                    "zone": "patio",
+                    "role_context": "visitor",
+                    "severity": "emergency",
+                    "confidence": 0.99,
+                    "detail": "persona herida",
+                    "lat": 19.4328,
+                    "lon": -99.1331,
+                },
+            )
+            id_911 = r.json().get("id_911")
+            verificar(bool(id_911), "evento emergency genera 911 asistido")
+
+            zonas = {z["zona"]: z for z in cliente.get("/api/zonas").json()}
+            verificar(zonas["porton"]["total"] == 2, "/api/zonas agrega el historial real de la zona")
+            verificar(abs(zonas["porton"]["lat"] - 19.4326) < 0.001, "posición media de la zona disponible")
+
+            pend = cliente.get("/api/911/pendientes").json()
+            verificar(len(pend) == 1 and pend[0]["zona"] == "patio", "911 pendiente visible para el panel")
+            r = cliente.post("/api/911/confirm", json={"id": id_911, "confirmado": True, "operador": "mapa"})
+            verificar(r.json().get("emitido") is True, "confirmación desde el panel emite el 911")
+            verificar(cliente.get("/api/911/pendientes").json() == [], "confirmado sale de pendientes")
+
+
+# ---------------- 4. Malla multi-ruta (rotación + buzón) ----------------
 def pruebas_malla() -> None:
-    print("[3] Malla multi-ruta (ConexionPersistente)")
+    print("[4] Malla multi-ruta (ConexionPersistente)")
     from malla import ConexionPersistente
 
     malas = [f"ws://127.0.0.1:{puerto}/ws/bus" for puerto in (1, 2, 3)]  # puertos imposibles
@@ -195,6 +259,7 @@ def pruebas_malla() -> None:
 if __name__ == "__main__":
     pruebas_centro()
     pruebas_integracion()
+    pruebas_inmersion()
     pruebas_malla()
     print()
     if FALLOS:
