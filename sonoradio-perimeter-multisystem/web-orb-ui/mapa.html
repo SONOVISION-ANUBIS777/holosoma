@@ -385,7 +385,10 @@ bus.on("conciencia_estado", (m) => {
   chip.textContent = `🧠 ${m.foco ? `foco: ${m.foco}` : "en calma"} · alerta ${Math.round(m.nivel_global)}%`;
   chip.title = m.pensamiento;
   chip.className = "chip" + (m.nivel_global >= 60 ? " muerto" : m.nivel_global >= 35 ? " tareas" : " vivo");
-  pintarNiveles(m.niveles);
+  const riesgoFoco = (m.riesgos || {})[m.foco];
+  if (riesgoFoco != null) chip.textContent += ` · riesgo previsto ${Math.round(riesgoFoco)}%`;
+  pintarNiveles(m.riesgos && Object.keys(m.riesgos).length ? m.riesgos : m.niveles);
+  if (m.intenciones && m.intenciones.length) log(`🧠 intenciones en <b>${m.foco}</b>: ${m.intenciones.join(", ")}`, "mal");
   if (m.pensamiento.includes("patrulla")) {
     log(`🧠 <b>${m.pensamiento}</b>`, "mal");
     try { speechSynthesis.speak(new SpeechSynthesisUtterance(m.pensamiento)); } catch (e) { /* sin voz */ }

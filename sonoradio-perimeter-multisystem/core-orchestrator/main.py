@@ -26,9 +26,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "nodos"))
 import vm_nube
 from conciencia import Conciencia
 from enjambre import CentroEnjambre
+from intenciones import EscaleraIntenciones
 from llm_router import RouterLLM
 from mcp_bridge import PuenteMCP
+from memoria import MemoriaPerimetro
 from mixer import MezcladorZonas
+from prediccion import PredictorRiesgo
 from rules_engine import EventoPerimetro, MotorReglas
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
@@ -48,12 +51,15 @@ _tareas_fondo: set[asyncio.Task] = set()
 centro_enjambre = CentroEnjambre(DB)
 agentes_ws: dict[str, WebSocket] = {}
 conciencia = Conciencia()
+memoria = MemoriaPerimetro(DB)
+conciencia.montar(memoria, PredictorRiesgo(), EscaleraIntenciones())
 nodos_registro: dict[str, dict] = {}
 
 
 def _db() -> sqlite3.Connection:
-    con = sqlite3.connect(DB)
+    con = sqlite3.connect(DB, timeout=30)
     con.row_factory = sqlite3.Row
+    con.execute("PRAGMA journal_mode=WAL")  # lecturas concurrentes sin bloquear escrituras
     return con
 
 
@@ -74,6 +80,8 @@ def _init_db() -> None:
                 evento_911 TEXT DEFAULT ''
             )"""
         )
+        con.execute("CREATE INDEX IF NOT EXISTS idx_bitacora_zona_ts ON bitacora(zona, ts)")
+        con.execute("CREATE INDEX IF NOT EXISTS idx_bitacora_ts ON bitacora(ts)")
         con.execute(
             """CREATE TABLE IF NOT EXISTS nodos_perimetro (
                 id TEXT PRIMARY KEY,
@@ -107,6 +115,25 @@ async def _inicializar_mcp_seguro(nombre: str) -> None:
         await puente_mcp.inicializar(nombre)
     except Exception as exc:
         print(f"[mcp] no se pudo inicializar '{nombre}': {exc}")
+
+
+async def _disuadir_desde_mente(zona: str, nivel: float) -> None:
+    """Habilidad de la conciencia: disuasión real (voz + tono) en la zona."""
+    texto = f"¡Atención! La conciencia del sistema detecta actividad inusual en {zona}. Retírese de inmediato."
+    await mezclador.disuadir(zona, 2 if nivel >= 75 else 1, texto)
+    print(f"[conciencia] disuasión directa en {zona} (alerta {nivel:.0f}%)")
+
+
+async def _escalar_911_desde_mente(zona: str, nivel: float, riesgo: float) -> None:
+    """Habilidad de la conciencia: proponer 911 asistido (siempre con confirmación humana)."""
+    id_911 = f"911-{int(time.time() * 1000)}"
+    detalle = f"la conciencia escaló por riesgo previsto {riesgo:.0f}% (alerta {nivel:.0f}%)"
+    _pendientes_911[id_911] = {
+        "evento": {"zone": zona, "severity": "emergency", "detail": detalle, "confidence": round(riesgo / 100, 2)},
+        "ts": time.time(),
+    }
+    await difundir("awaiting_911", {"id": id_911, "zona": zona, "detalle": detalle})
+    print(f"[conciencia] 911 asistido propuesto en {zona}: {id_911}")
 
 
 async def _patrulla_automatica(zona: str, nivel: float) -> None:
@@ -224,7 +251,9 @@ class NodoEntrada(BaseModel):
 async def al_arrancar() -> None:
     _init_db()
     _cargar_nodos()
+    memoria.aprender()  # la conciencia despierta ya sabiendo la historia del perímetro
     conciencia.conectar(difundir, _patrulla_automatica)
+    conciencia.conectar_acciones(_disuadir_desde_mente, _escalar_911_desde_mente)
     for nombre in list(puente_mcp.servidores):
         await _inicializar_mcp_seguro(nombre)
     tarea_fondo = asyncio.create_task(barrido_enjambre())
@@ -258,6 +287,30 @@ async def ingestar(ev_in: EventoEntrada) -> dict:
     decision = motor.evaluar(ev)
     await conciencia.observar(ev.zona, ev.severidad, ev.confianza)  # la mente percibe TODO, incluso lo reprimido
 
+    # TODO lo percibido queda en la bitácora (también lo suprimido: es historia real para la memoria)
+    with _db() as con:
+        cur = con.execute(
+            "INSERT INTO bitacora (ts, zona, rol, severidad, confianza, detalle, lat, lon,"
+            " audio_mode, deterrence_level, mensaje_locutor, ruta_llm, evento_911)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                ev.ts,
+                ev.zona,
+                ev.rol,
+                ev.severidad,
+                ev.confianza,
+                ev.detalle,
+                ev.lat,
+                ev.lon,
+                decision.audio_mode,
+                decision.deterrence_level,
+                f"(suprimido: {decision.motivo})" if decision.suprimido else "",
+                decision.motivo if decision.suprimido else "",
+                "",
+            ),
+        )
+        fila_id = cur.lastrowid
+
     if decision.suprimido:
         return {"suprimido": True, "motivo": decision.motivo}
 
@@ -277,26 +330,11 @@ async def ingestar(ev_in: EventoEntrada) -> dict:
         id_911 = f"911-{int(time.time() * 1000)}"
         _pendientes_911[id_911] = {"evento": ev_in.model_dump(), "ts": time.time()}
 
+    # completa la fila con la decisión final (voz del locutor, ruta LLM, 911)
     with _db() as con:
         con.execute(
-            "INSERT INTO bitacora (ts, zona, rol, severidad, confianza, detalle, lat, lon,"
-            " audio_mode, deterrence_level, mensaje_locutor, ruta_llm, evento_911)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (
-                ev.ts,
-                ev.zona,
-                ev.rol,
-                ev.severidad,
-                ev.confianza,
-                ev.detalle,
-                ev.lat,
-                ev.lon,
-                decision.audio_mode,
-                decision.deterrence_level,
-                texto_locutor,
-                ruta_llm,
-                id_911,
-            ),
+            "UPDATE bitacora SET mensaje_locutor = ?, ruta_llm = ?, evento_911 = ? WHERE id = ?",
+            (texto_locutor, ruta_llm, id_911, fila_id),
         )
 
     despacho = {
@@ -395,6 +433,25 @@ async def forzar_pensamiento() -> dict:
     estado = conciencia.estado(len(nodos_registro))
     await difundir("conciencia_estado", estado)
     return {"ok": True, **estado}
+
+
+@app.get("/api/conciencia/habilidades")
+async def habilidades_conciencia() -> dict:
+    """Autoconocimiento: módulos, capacidades y estado de la mente del sistema."""
+    return {"ok": True, **conciencia.habilidades()}
+
+
+@app.get("/api/conciencia/perfil/{zona}")
+async def perfil_zona(zona: str) -> dict:
+    """Perfil aprendido de una zona: horas pico, severidad dominante, riesgo base."""
+    return memoria.perfil(zona)
+
+
+@app.post("/api/conciencia/ensename")
+async def ensenar_conciencia() -> dict:
+    """La conciencia re-aprende todo el historial real de la bitácora ahora mismo."""
+    resumen = memoria.aprender()
+    return {"ok": True, **resumen}
 
 
 @app.get("/api/911/pendientes")

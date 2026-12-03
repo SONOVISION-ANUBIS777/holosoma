@@ -72,7 +72,10 @@ el sistema funciona 100 % sin nube. LLM de mayor calidad: `qwen2.5:7b` o `llama3
 | `GET /api/enjambre/estado` · `/agentes` · `/tareas` | Estado del enjambre (agentes vivos, rutas, tareas) |
 | `POST /api/enjambre/vm/arrancar` | Instala y arranca agentes en tu VM en la nube por SSH (`{capacidades, dots}`) |
 | `GET /api/enjambre/vm/estado` · `POST /api/enjambre/vm/apagar` | Estado / paro del agente remoto en la VM |
-| `GET /api/conciencia` · `POST /api/conciencia/pensar` | La mente del sistema: foco, niveles de alerta y pensamiento (forzar un ciclo) |
+| `GET /api/conciencia` · `POST /api/conciencia/pensar` | La mente del sistema: foco, niveles, impulsos, riesgos previstos e intenciones (forzar un ciclo) |
+| `GET /api/conciencia/habilidades` | Manifiesto de habilidades: todo lo que la conciencia sabe hacer de sí misma |
+| `GET /api/conciencia/perfil/{zona}` | Perfil aprendido de una zona (horas pico, severidad dominante, riesgo base por hora) |
+| `POST /api/conciencia/ensename` | Fuerza un nuevo aprendizaje desde la bitácora real (`{}`) |
 | `POST /api/nodos/registrar` · `GET /api/nodos` | Registro de nodos edge (cámaras, ESP32) ante la conciencia |
 
 ## Enjambre real: agentes, dots y VM en la nube
@@ -118,9 +121,41 @@ ciclo de pensamiento (10 s) la conciencia:
 - **toma iniciativa**: si una zona supera el umbral de alerta (35 %), pide una **patrulla real
   del enjambre** por sí misma (con enfriamiento de 120 s por zona para no repetirse).
 
-Todo lo demás se conecta a esa misma mente: el mapa de inmersión muestra el foco y los anillos
-de alerta por zona, tiene **modo de vigilancia automática** (vuela sola hacia donde la
-conciencia mira) y los nodos edge (cámaras y ESP32) **se registran al arrancar**
+### La mente escalada: memoria, predicción e intenciones
+
+Sobre esa base, la conciencia lleva módulos cognitivos reales (todo calculado sobre la
+bitácora SQLite, sin simulaciones ni servicios externos):
+
+- **Memoria (`memoria.py`)** — *aprende de su historia*. `POST /api/conciencia/ensename` (o
+  cada 20 ciclos) lee TODA la bitácora y construye por zona: distribución de eventos por hora
+  del día (24 casillas), severidad dominante y último avistamiento. Con eso responde
+  `riesgo_base(zona, hora)` — a qué hora suele caliente cada zona — y expone el perfil con
+  `GET /api/conciencia/perfil/{zona}`.
+- **Predicción (`prediccion.py`)** — *mira hacia adelante*. Riesgo futuro =
+  `0.55 · nivel_actual + 0.30 · riesgo_histórico + 0.9 · impulso (+45 si el impulso pasa de
+  20)`. Es decir: la alerta de ahora, lo que la memoria sabe de esa zona a esta hora, y la
+  velocidad a la que está subiendo. El mapa pinta los anillos por **riesgo previsto**, no
+  solo por alerta presente.
+- **Intenciones (`intenciones.py`)** — *escalera de decisiones*. La conciencia ya no solo
+  piensa: decide y actúa por escalones, cada uno con su enfriamiento por zona:
+
+  | Escalón | Se dispara con | Enfriamiento | Acción real |
+  |---|---|---|---|
+  | `patrulla` | alerta ≥ 35 | 120 s | asigna patrulla del enjambre por el bus |
+  | `disuasion` | alerta ≥ 60 o riesgo ≥ 65 | 60 s | mezclador: tono + mensaje de disuasión en la zona |
+  | `escalar_911` | riesgo ≥ 80 o alerta ≥ 80 | 300 s | tarjeta de 911 pendiente → **confirmación humana** antes de emitir |
+
+- **Habilidades (`habilidades()`)** — *autoconocimiento*. `GET /api/conciencia/habilidades`
+  devuelve el manifiesto de lo que la mente sabe hacer de sí misma (percibir, recordar,
+  predecir, patrullar, disuadir, escalar…), con su estado real (módulos montados, ciclos,
+  zonas vigiladas).
+- **Bitácora que lo recuerda todo**: la ingesta ahora registra **todos** los eventos
+  percibidos, incluidos los suprimidos por cooldown (marcados como tales), porque la memoria
+  también aprende de lo que decidió no repetir.
+
+Todo lo demás se conecta a esa misma mente: el mapa de inmersión muestra el foco, el riesgo
+previsto y las intenciones activas, tiene **modo de vigilancia automática** (vuela sola hacia
+donde la conciencia mira) y los nodos edge (cámaras y ESP32) **se registran al arrancar**
 (`POST /api/nodos/registrar`) para aparecer como marcadores en el mapa.
 
 ## Panel de Conocimiento e Inmersión (`web-orb-ui/mapa.html`)
@@ -154,7 +189,7 @@ sonoradio-perimeter-multisystem/
 ├── README.md
 ├── docker-compose.yml        # orquestador + orbe 4D, un comando
 ├── core-orchestrator/        main.py · rules_engine.py · llm_router.py · mcp_bridge.py · enjambre.py
-│                             conciencia.py
+│                             conciencia.py · memoria.py · prediccion.py · intenciones.py
 │                             Dockerfile · requirements.txt
 ├── audio-deterrence/         mixer.py
 ├── edge-hardware/            esp32_perimeter.ino · camera_watcher.py
