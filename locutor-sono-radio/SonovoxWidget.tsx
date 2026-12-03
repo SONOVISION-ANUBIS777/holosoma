@@ -297,13 +297,15 @@ export default function SonovoxWidget() {
             ` Estás conversando con ${nombreOyente}. Hora local: ${new Date().toLocaleTimeString("es")}.`,
         };
         const conversacion: Mensaje[] = [sistema, ...historialRef.current.slice(-12), { role: "user", content: texto }];
-        const salida = (await (generadorRef.current as (m: Mensaje[], o?: object) => Promise<{ generated_text: Mensaje[] }[]>(conversacion, {
+        const generar = generadorRef.current as (m: Mensaje[], o?: object) => Promise<{ generated_text: Mensaje[] }[]>;
+        const resultado = await generar(conversacion, {
           max_new_tokens: 90,
           do_sample: true,
           temperature: 0.9,
           top_p: 0.9,
           repetition_penalty: 1.15,
-        }))[0].generated_text.at(-1));
+        });
+        const salida = resultado[0]?.generated_text?.at(-1);
         const respuesta = limpiarParaVoz(salida?.content || azar(PROMOS));
         historialRef.current.push({ role: "user", content: texto }, { role: "assistant", content: respuesta });
         guardarHistorial();
