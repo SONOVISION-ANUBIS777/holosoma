@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "audio-deterrenc
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "nodos"))
 
 import vm_nube
+from conciencia import Conciencia
 from enjambre import CentroEnjambre
 from llm_router import RouterLLM
 from mcp_bridge import PuenteMCP
@@ -46,6 +47,8 @@ _tareas_ingesta: set[asyncio.Task] = set()
 _tareas_fondo: set[asyncio.Task] = set()
 centro_enjambre = CentroEnjambre(DB)
 agentes_ws: dict[str, WebSocket] = {}
+conciencia = Conciencia()
+nodos_registro: dict[str, dict] = {}
 
 
 def _db() -> sqlite3.Connection:
@@ -71,6 +74,32 @@ def _init_db() -> None:
                 evento_911 TEXT DEFAULT ''
             )"""
         )
+        con.execute(
+            """CREATE TABLE IF NOT EXISTS nodos_perimetro (
+                id TEXT PRIMARY KEY,
+                tipo TEXT NOT NULL,
+                zona TEXT DEFAULT '',
+                lat REAL DEFAULT 0,
+                lon REAL DEFAULT 0,
+                capacidades TEXT DEFAULT '[]',
+                ts REAL NOT NULL
+            )"""
+        )
+
+
+def _cargar_nodos() -> None:
+    try:
+        with _db() as con:
+            filas = con.execute("SELECT * FROM nodos_perimetro").fetchall()
+    except sqlite3.Error:
+        return
+    for f in filas:
+        nodo = dict(f)
+        try:
+            nodo["capacidades"] = json.loads(nodo.get("capacidades") or "[]")
+        except ValueError:
+            nodo["capacidades"] = []
+        nodos_registro[nodo["id"]] = nodo
 
 
 async def _inicializar_mcp_seguro(nombre: str) -> None:
@@ -78,6 +107,20 @@ async def _inicializar_mcp_seguro(nombre: str) -> None:
         await puente_mcp.inicializar(nombre)
     except Exception as exc:
         print(f"[mcp] no se pudo inicializar '{nombre}': {exc}")
+
+
+async def _patrulla_automatica(zona: str, nivel: float) -> None:
+    """Iniciativa propia de la conciencia: pide una patrulla real al enjambre."""
+    if not centro_enjambre.agentes_vivos():
+        print(f"[conciencia] patrulla deseada en {zona} ({nivel:.0f}%) pero no hay agentes vivos")
+        return
+    tarea = centro_enjambre.crear_tarea(
+        "eco",
+        {"texto": f"patrulla automática en {zona} (alerta {nivel:.0f}%) — conciencia del sistema"},
+        "eco",
+    )
+    print(f"[conciencia] patrulla automática en {zona}: {tarea['id']}")
+    await _intentar_asignar(tarea)
 
 
 async def barrido_enjambre() -> None:
@@ -168,14 +211,28 @@ class VMOrden(BaseModel):
     dots: int = 0
 
 
+class NodoEntrada(BaseModel):
+    id: str
+    tipo: str = "camara"
+    zona: str = ""
+    lat: float = 0.0
+    lon: float = 0.0
+    capacidades: list[str] = []
+
+
 @app.on_event("startup")
 async def al_arrancar() -> None:
     _init_db()
+    _cargar_nodos()
+    conciencia.conectar(difundir, _patrulla_automatica)
     for nombre in list(puente_mcp.servidores):
         await _inicializar_mcp_seguro(nombre)
     tarea_fondo = asyncio.create_task(barrido_enjambre())
     _tareas_fondo.add(tarea_fondo)
     tarea_fondo.add_done_callback(_tareas_fondo.discard)
+    tarea_mente = asyncio.create_task(conciencia.correr())
+    _tareas_fondo.add(tarea_mente)
+    tarea_mente.add_done_callback(_tareas_fondo.discard)
 
 
 @app.on_event("shutdown")
@@ -199,6 +256,7 @@ async def ingestar(ev_in: EventoEntrada) -> dict:
     ev: EventoPerimetro = MotorReglas.de_dict(ev_in.model_dump())
     await difundir("perimeter_event", ev_in.model_dump())
     decision = motor.evaluar(ev)
+    await conciencia.observar(ev.zona, ev.severidad, ev.confianza)  # la mente percibe TODO, incluso lo reprimido
 
     if decision.suprimido:
         return {"suprimido": True, "motivo": decision.motivo}
@@ -296,6 +354,47 @@ async def zonas() -> list[dict]:
                FROM bitacora GROUP BY zona ORDER BY total DESC"""
         ).fetchall()
     return [dict(f) for f in filas]
+
+
+@app.post("/api/nodos/registrar")
+async def registrar_nodo(n: NodoEntrada) -> dict:
+    """Cámaras, ESP32 y otros nodos edge se dan a conocer a la conciencia del sistema."""
+    registro = {
+        "id": n.id,
+        "tipo": n.tipo,
+        "zona": n.zona,
+        "lat": n.lat,
+        "lon": n.lon,
+        "capacidades": n.capacidades,
+        "ts": time.time(),
+    }
+    nodos_registro[n.id] = registro
+    with _db() as con:
+        con.execute(
+            "INSERT OR REPLACE INTO nodos_perimetro (id, tipo, zona, lat, lon, capacidades, ts) VALUES (?,?,?,?,?,?,?)",
+            (n.id, n.tipo, n.zona, n.lat, n.lon, json.dumps(n.capacidades), registro["ts"]),
+        )
+    await difundir("nodo_registrado", registro)
+    return {"ok": True, "nodo": registro}
+
+
+@app.get("/api/nodos")
+async def listar_nodos() -> dict:
+    return {"nodos": list(nodos_registro.values())}
+
+
+@app.get("/api/conciencia")
+async def estado_conciencia() -> dict:
+    return conciencia.estado(len(nodos_registro))
+
+
+@app.post("/api/conciencia/pensar")
+async def forzar_pensamiento() -> dict:
+    """Fuerza un ciclo de pensamiento inmediato de la conciencia (la mente también piensa sola)."""
+    await conciencia.pensar()
+    estado = conciencia.estado(len(nodos_registro))
+    await difundir("conciencia_estado", estado)
+    return {"ok": True, **estado}
 
 
 @app.get("/api/911/pendientes")

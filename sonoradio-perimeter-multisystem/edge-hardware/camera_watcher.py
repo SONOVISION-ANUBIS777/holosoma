@@ -44,6 +44,26 @@ def publicar(severidad: str, confianza: float, detalle: str) -> None:
         print(f"[{datetime.now(timezone.utc):%H:%M:%S}] sin conexión con el orquestador: {exc}")
 
 
+def registrarse() -> None:
+    """Se presenta a la conciencia del sistema (aparece en el mapa de inmersión)."""
+    try:
+        httpx.post(
+            f"{ORQUESTADOR}/api/nodos/registrar",
+            json={
+                "id": f"camara-{ZONA}",
+                "tipo": "camara",
+                "zona": ZONA,
+                "lat": GPS_LAT,
+                "lon": GPS_LON,
+                "capacidades": ["vision"],
+            },
+            timeout=10,
+        )
+        print(f"[{datetime.now(timezone.utc):%H:%M:%S}] nodo camara-{ZONA} registrado en la conciencia")
+    except Exception as exc:
+        print(f"[{datetime.now(timezone.utc):%H:%M:%S}] sin conexión para registrar el nodo: {exc}")
+
+
 def main() -> None:
     if not URL:
         raise SystemExit("Configura RTSP_URL en .env (ej: rtsp://usuario:clave@192.168.1.40:554/stream)")
@@ -54,6 +74,7 @@ def main() -> None:
     gris_previo = None
     ultimo_envio = 0.0
     print(f"Vigilando {ZONA} ({URL}); umbral de movimiento {UMBRAL}")
+    registrarse()
 
     while True:
         ok, cuadro = captura.read()

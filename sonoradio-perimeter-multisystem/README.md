@@ -72,6 +72,8 @@ el sistema funciona 100 % sin nube. LLM de mayor calidad: `qwen2.5:7b` o `llama3
 | `GET /api/enjambre/estado` · `/agentes` · `/tareas` | Estado del enjambre (agentes vivos, rutas, tareas) |
 | `POST /api/enjambre/vm/arrancar` | Instala y arranca agentes en tu VM en la nube por SSH (`{capacidades, dots}`) |
 | `GET /api/enjambre/vm/estado` · `POST /api/enjambre/vm/apagar` | Estado / paro del agente remoto en la VM |
+| `GET /api/conciencia` · `POST /api/conciencia/pensar` | La mente del sistema: foco, niveles de alerta y pensamiento (forzar un ciclo) |
+| `POST /api/nodos/registrar` · `GET /api/nodos` | Registro de nodos edge (cámaras, ESP32) ante la conciencia |
 
 ## Enjambre real: agentes, dots y VM en la nube
 
@@ -105,6 +107,22 @@ python3 nodos/dot.py --n 5 --rutas ws://IP-DEL-ORQUESTADOR:8080/ws/bus --cap she
 - Tarjetas de 911 pendientes con botón de confirmación (nada se emite sin el operador).
 - Botón de pánico manual (evento `emergency` desde la consola).
 
+## Conciencia del Sistema Inteligente (`core-orchestrator/conciencia.py`)
+
+La mente que **converge todo**: cada evento real (ESP32, cámara, consola) sube el nivel de
+alerta de su zona (peso por severidad × confianza); la alerta se enfría con el tiempo. Cada
+ciclo de pensamiento (10 s) la conciencia:
+
+- elige el **foco de atención** del sistema (la zona más caliente) y lo difunde por el bus
+  (`conciencia_estado`) junto con su pensamiento en voz alta;
+- **toma iniciativa**: si una zona supera el umbral de alerta (35 %), pide una **patrulla real
+  del enjambre** por sí misma (con enfriamiento de 120 s por zona para no repetirse).
+
+Todo lo demás se conecta a esa misma mente: el mapa de inmersión muestra el foco y los anillos
+de alerta por zona, tiene **modo de vigilancia automática** (vuela sola hacia donde la
+conciencia mira) y los nodos edge (cámaras y ESP32) **se registran al arrancar**
+(`POST /api/nodos/registrar`) para aparecer como marcadores en el mapa.
+
 ## Panel de Conocimiento e Inmersión (`web-orb-ui/mapa.html`)
 
 Mapa real del perímetro (OpenStreetMap, **sin claves ni costos**) que une el conocimiento de la
@@ -136,6 +154,7 @@ sonoradio-perimeter-multisystem/
 ├── README.md
 ├── docker-compose.yml        # orquestador + orbe 4D, un comando
 ├── core-orchestrator/        main.py · rules_engine.py · llm_router.py · mcp_bridge.py · enjambre.py
+│                             conciencia.py
 │                             Dockerfile · requirements.txt
 ├── audio-deterrence/         mixer.py
 ├── edge-hardware/            esp32_perimeter.ino · camera_watcher.py

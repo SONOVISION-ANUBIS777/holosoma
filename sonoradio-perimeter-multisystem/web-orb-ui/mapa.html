@@ -25,6 +25,7 @@
   .chip { padding: 3px 10px; border-radius: 999px; font-size: 12px; border: 1px solid var(--borde); background: #070c1a; }
   .chip.vivo { color: var(--verde); border-color: var(--verde); }
   .chip.muerto { color: var(--rojo); border-color: var(--rojo); }
+  .chip.tareas { color: var(--ambar); border-color: var(--ambar); }
   .chip.z { color: var(--morado); }
   button {
     background: linear-gradient(180deg, #14356b, #0d2247); color: var(--texto);
@@ -84,9 +85,13 @@
 <header>
   <h1>SONO<span>RADIO</span> · INMERSIÓN DEL PERÍMETRO</h1>
   <span id="chipBus" class="chip muerto">BUS: desconectado</span>
+  <span id="chipMente" class="chip" title="estado de la conciencia del sistema">🧠 despertando…</span>
   <span id="chipZonas" class="chip z">zonas: 0</span>
   <span id="chipAgentes" class="chip">agentes: 0</span>
   <span style="flex:1"></span>
+  <label style="font-size:12px;display:flex;align-items:center;gap:5px;cursor:pointer">
+    <input type="checkbox" id="chkAuto"> Vigilancia automática (IA)
+  </label>
   <button id="btnTour" class="verde">▶ Recorrido inmersivo</button>
   <button id="btnOrbe" title="Abrir el Orbe 4D">Orbe 4D ⬈</button>
   <button id="btnEnjambre" title="Abrir panel del enjambre">Enjambre ⬈</button>
@@ -341,15 +346,71 @@ bus.on("enjambre_estado", (m) => {
 });
 bus.on("tarea_resultado", (m) =>
   log(`tarea <code>${m.id_tarea}</code> → ${m.ok ? '<span class="ok">OK</span>' : '<span class="mal">FALLO</span>'} (${m.agente})`));
+bus.on("nodo_registrado", (n) => { pintarNodos([n]); log(`nodo <b>${n.id}</b> (${n.tipo}) conectado a la conciencia`, "ok"); });
+
+/* ---------- conciencia del sistema inteligente ---------- */
+let anillosAlerta = {};
+const marcadoresNodos = {};
+
+function pintarNiveles(niveles) {
+  for (const z of Object.keys(anillosAlerta)) mapa.removeLayer(anillosAlerta[z]);
+  anillosAlerta = {};
+  for (const [z, n] of Object.entries(niveles || {})) {
+    const pos = posDeZona(z);
+    if (!pos || n < 3) continue;
+    const color = n >= 60 ? COLORES.high : n >= 35 ? COLORES.medium : COLORES.low;
+    anillosAlerta[z] = L.circle(pos, {
+      radius: 25 + n * 1.2, color, weight: 2, dashArray: "6 6", fillOpacity: 0.08,
+    }).addTo(mapa).bindTooltip(`🧠 alerta ${Math.round(n)}% · ${z}`);
+  }
+}
+
+function pintarNodos(nodos) {
+  for (const n of nodos || []) {
+    if (!n.lat && !n.lon) continue;
+    const color = n.tipo === "camara" ? "#3fa9ff" : "#b06bff";
+    const icono = L.divIcon({
+      className: "",
+      html: `<div style="width:13px;height:13px;transform:rotate(45deg);background:${color};border:2px solid #dce6ff;box-shadow:0 0 10px ${color}"></div>`,
+      iconSize: [17, 17], iconAnchor: [8, 8],
+    });
+    if (marcadoresNodos[n.id]) mapa.removeLayer(marcadoresNodos[n.id]);
+    marcadoresNodos[n.id] = L.marker([n.lat, n.lon], { icon: icono }).addTo(mapa)
+      .bindTooltip(`🔧 ${n.id} (${n.tipo})${n.zona ? ` · zona ${n.zona}` : ""}`, { direction: "top" });
+  }
+}
+
+bus.on("conciencia_estado", (m) => {
+  const chip = document.getElementById("chipMente");
+  chip.textContent = `🧠 ${m.foco ? `foco: ${m.foco}` : "en calma"} · alerta ${Math.round(m.nivel_global)}%`;
+  chip.title = m.pensamiento;
+  chip.className = "chip" + (m.nivel_global >= 60 ? " muerto" : m.nivel_global >= 35 ? " tareas" : " vivo");
+  pintarNiveles(m.niveles);
+  if (m.pensamiento.includes("patrulla")) {
+    log(`🧠 <b>${m.pensamiento}</b>`, "mal");
+    try { speechSynthesis.speak(new SpeechSynthesisUtterance(m.pensamiento)); } catch (e) { /* sin voz */ }
+  }
+  if (document.getElementById("chkAuto").checked && m.foco) {
+    const pos = posDeZona(m.foco);
+    if (pos) mapa.flyTo(pos, Math.max(mapa.getZoom(), 17), { duration: 1.5 });
+  }
+});
 
 async function refrescar() {
   try {
-    const [zonas, salud] = await Promise.all([
+    const [zonas, salud, conc, nodos] = await Promise.all([
       fetch(`${bus.urlHttp}/api/zonas`).then((r) => r.json()),
       fetch(`${bus.urlHttp}/health`).then((r) => r.json()),
+      fetch(`${bus.urlHttp}/api/conciencia`).then((r) => r.json()),
+      fetch(`${bus.urlHttp}/api/nodos`).then((r) => r.json()),
     ]);
     zonasDB = zonas || [];
     pintarZonas();
+    pintarNodos(nodos.nodos || []);
+    pintarNiveles(conc.niveles);
+    const chip = document.getElementById("chipMente");
+    chip.textContent = `🧠 ${conc.foco ? `foco: ${conc.foco}` : "en calma"} · alerta ${Math.round(conc.nivel_global)}%`;
+    chip.title = conc.pensamiento;
     if (salud.gps && (salud.gps.lat || salud.gps.lon) && !QS.get("lat")) mapa.setView([salud.gps.lat, salud.gps.lon], 17);
   } catch (e) { log("sin respuesta del orquestador", "mal"); }
   refrescar911();

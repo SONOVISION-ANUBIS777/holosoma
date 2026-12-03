@@ -51,10 +51,26 @@ void enviarEvento(const char* severidad, float confianza, const char* detalle) {
   ultimoEnvio = millis();
 }
 
+void registrarNodo() {
+  // La conciencia del sistema conoce este nodo: aparece en el mapa de inmersión
+  HTTPClient http;
+  http.begin(String(ORQUESTADOR) + "/api/nodos/registrar");
+  http.addHeader("Content-Type", "application/json");
+  String cuerpo = String("{\"id\":\"esp32-\"") + ZONA +
+                   "\",\"tipo\":\"esp32\",\"zona\":\"" + ZONA +
+                   "\",\"lat\":" + String(GPS_LAT, 6) +
+                   ",\"lon\":" + String(GPS_LON, 6) +
+                   ",\"capacidades\":[\"pir\",\"microfono\"]}";
+  int codigo = http.POST(cuerpo);
+  Serial.printf("Registro de nodo -> HTTP %d\n", codigo);
+  http.end();
+}
+
 void setup() {
   Serial.begin(115200);
   pinMode(PIN_PIR, INPUT);
   conectarWiFi();
+  registrarNodo();
 }
 
 void loop() {
