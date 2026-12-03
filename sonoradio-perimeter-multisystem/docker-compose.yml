@@ -1,0 +1,26 @@
+# SonoRadio Perimeter Multisystem — despliegue de un comando
+#   cp .env.example .env   (completa tus valores)
+#   docker compose up -d --build
+# Orquestador: http://localhost:8080 · Consola Orbe 4D: http://localhost:5500
+services:
+  orquestador:
+    build: ./core-orchestrator
+    container_name: sonoradio-perimetro
+    network_mode: host          # bus y audio en la red local del servidor
+    env_file: .env
+    volumes:
+      - bitacora-perimetro:/app/data
+    environment:
+      DB_SQLITE: /app/data/db.sqlite
+    restart: unless-stopped
+
+  orbe:
+    image: nginx:alpine
+    container_name: sonoradio-orbe
+    network_mode: host
+    volumes:
+      - ./web-orb-ui:/usr/share/nginx/html:ro
+    restart: unless-stopped
+
+volumes:
+  bitacora-perimetro:

@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SonoRadio · Conocimiento e Inmersión del Perímetro</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  :root {
+    --bg: #05070d; --panel: #0b1020; --borde: #1c2a4a;
+    --texto: #dce6ff; --apagado: #6d7fa8;
+    --verde: #2ee87e; --rojo: #ff4d5e; --ambar: #ffb02e; --azul: #3fa9ff; --morado: #b06bff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--texto);
+    font-family: "Segoe UI", system-ui, sans-serif; height: 100vh; display: flex; flex-direction: column;
+  }
+  header {
+    display: flex; align-items: center; gap: 10px; padding: 10px 16px;
+    border-bottom: 1px solid var(--borde); background: var(--panel); flex-wrap: wrap;
+  }
+  h1 { font-size: 17px; letter-spacing: 1px; }
+  h1 span { color: var(--azul); }
+  .chip { padding: 3px 10px; border-radius: 999px; font-size: 12px; border: 1px solid var(--borde); background: #070c1a; }
+  .chip.vivo { color: var(--verde); border-color: var(--verde); }
+  .chip.muerto { color: var(--rojo); border-color: var(--rojo); }
+  .chip.tareas { color: var(--ambar); border-color: var(--ambar); }
+  .chip.z { color: var(--morado); }
+  button {
+    background: linear-gradient(180deg, #14356b, #0d2247); color: var(--texto);
+    border: 1px solid #2a4d8f; border-radius: 8px; padding: 6px 12px;
+    font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  button:hover { filter: brightness(1.3); }
+  button.peligro { border-color: #8f2a2a; background: linear-gradient(180deg, #6b1430, #47101f); }
+  button.verde { border-color: #1f7a48; background: linear-gradient(180deg, #0f5c33, #0a3d22); }
+  main { flex: 1; display: grid; grid-template-columns: 1fr 340px; min-height: 0; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  #mapa { width: 100%; height: 100%; background: #0a0f1e; }
+  aside {
+    border-left: 1px solid var(--borde); background: var(--panel);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  aside h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--apagado); padding: 10px 12px 6px; }
+  #tarjeta911 { padding: 0 12px 6px; display: grid; gap: 6px; }
+  .card911 {
+    border: 1px solid var(--rojo); border-radius: 10px; padding: 8px; background: rgba(255,77,94,.08); font-size: 12px;
+  }
+  .card911 .fila { display: flex; gap: 6px; margin-top: 6px; }
+  #feed { flex: 1; overflow: auto; font-size: 12px; padding: 0 12px 12px; }
+  #feed div { padding: 4px 0; border-bottom: 1px dashed #14203c; }
+  .sev { font-weight: 700; }
+  .sev.info, .sev.low { color: var(--verde); } .sev.medium { color: var(--ambar); }
+  .sev.high { color: var(--rojo); } .sev.emergency { color: #ff2ea8; }
+  .ok { color: var(--verde); } .mal { color: var(--rojo); }
+  code { color: var(--azul); font-size: 11px; }
+  /* tarjeta de lugar (estilo city tour) */
+  #lugar {
+    position: absolute; left: 16px; bottom: 16px; width: 320px; max-width: calc(100% - 32px);
+    background: rgba(11,16,32,.96); border: 1px solid var(--borde); border-radius: 14px;
+    padding: 14px; z-index: 1000; display: none; box-shadow: 0 8px 30px rgba(0,0,0,.6);
+  }
+  #lugar h3 { font-size: 15px; margin-bottom: 4px; }
+  #lugar .sub { color: var(--apagado); font-size: 11px; margin-bottom: 8px; }
+  #lugar .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
+  #lugar .stat { background: #070c1a; border: 1px solid var(--borde); border-radius: 8px; padding: 6px; text-align: center; }
+  #lugar .stat b { display: block; font-size: 14px; }
+  #lugar .stat span { font-size: 9px; color: var(--apagado); text-transform: uppercase; }
+  #lugar select, #lugar input {
+    width: 100%; background: #070c1a; color: var(--texto); border: 1px solid var(--borde);
+    border-radius: 6px; padding: 5px; font-size: 12px; margin-bottom: 6px;
+  }
+  #lugar .fila { display: flex; gap: 6px; flex-wrap: wrap; }
+  #tourBarra {
+    position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 1000;
+    background: rgba(11,16,32,.95); border: 1px solid var(--borde); border-radius: 999px;
+    padding: 8px 14px; display: none; align-items: center; gap: 10px; font-size: 12px;
+  }
+  #tourBarra input[type="range"] { width: 120px; }
+  .punto { color: var(--azul); font-weight: 700; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SONO<span>RADIO</span> · INMERSIÓN DEL PERÍMETRO</h1>
+  <span id="chipBus" class="chip muerto">BUS: desconectado</span>
+  <span id="chipMente" class="chip" title="estado de la conciencia del sistema">🧠 despertando…</span>
+  <span id="chipZonas" class="chip z">zonas: 0</span>
+  <span id="chipAgentes" class="chip">agentes: 0</span>
+  <span style="flex:1"></span>
+  <label style="font-size:12px;display:flex;align-items:center;gap:5px;cursor:pointer">
+    <input type="checkbox" id="chkAuto"> Vigilancia automática (IA)
+  </label>
+  <button id="btnTour" class="verde">▶ Recorrido inmersivo</button>
+  <button id="btnOrbe" title="Abrir el Orbe 4D">Orbe 4D ⬈</button>
+  <button id="btnEnjambre" title="Abrir panel del enjambre">Enjambre ⬈</button>
+</header>
+
+<main>
+  <div style="position:relative; min-height:0">
+    <div id="mapa"></div>
+    <div id="tourBarra">
+      <span class="punto">◎ RECORRIDO</span>
+      <span id="tourZona">—</span>
+      <label>velocidad <input id="tourVel" type="range" min="0.5" max="4" step="0.5" value="1"></label>
+      <button id="btnTourParar" class="peligro">■ Parar</button>
+    </div>
+    <div id="lugar"></div>
+  </div>
+
+  <aside>
+    <h2>Escalamiento 911 (confirmación humana)</h2>
+    <div id="tarjeta911"><div style="color:var(--apagado);font-size:12px;padding:0 0 6px">sin pendientes</div></div>
+    <h2>Monitoreo en vivo</h2>
+    <div id="feed"></div>
+  </aside>
+</main>
+
+<script src="bus-client.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const QS = new URLSearchParams(location.search);
+const bus = new BusCliente(QS.get("ws") || "ws://localhost:8080/ws/bus", QS.get("http") || "http://localhost:8080");
+
+const COLORES = { info: "#6d7fa8", low: "#2ee87e", medium: "#ffb02e", high: "#ff4d5e", emergency: "#ff2ea8" };
+const RANGO = ["info", "low", "medium", "high", "emergency"];
+
+const mapa = L.map("mapa", { zoomControl: true }).setView([19.432608, -99.133208], 17);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19, attribution: "© OpenStreetMap · SonoRadio Perimeter",
+}).addTo(mapa);
+
+let zonasDB = [];                                   // conocimiento real desde la bitácora
+const posiciones = JSON.parse(localStorage.getItem("sr_zonas_pos") || "{}");  // zona -> [lat, lon]
+const marcadores = {};                              // zona -> capa leaflet
+let modoFijar = null;                               // zona esperando click para fijar posición
+let tourTimer = null, tourIdx = 0;
+
+function log(html, cls) {
+  const d = document.createElement("div");
+  d.innerHTML = `<span style="color:var(--apagado)">${new Date().toLocaleTimeString()}</span> · ${html}`;
+  const f = document.getElementById("feed");
+  f.prepend(d);
+  while (f.children.length > 120) f.lastChild.remove();
+}
+
+function posDeZona(z) {
+  if (posiciones[z]) return posiciones[z];
+  const db = zonasDB.find((x) => x.zona === z);
+  if (db && db.lat != null && db.lon != null && (db.lat !== 0 || db.lon !== 0)) return [db.lat, db.lon];
+  return null;
+}
+
+function severidadDominante(z) {
+  const db = zonasDB.find((x) => x.zona === z) || {};
+  for (const s of ["emergency", "high", "medium", "low"]) {
+    if ((db[s === "emergency" ? "emergencias" : s === "high" ? "altos" : s === "medium" ? "medios" : "bajos"] || 0) > 0) return s;
+  }
+  return "info";
+}
+
+function pintarZonas() {
+  for (const z of Object.keys(marcadores)) mapa.removeLayer(marcadores[z]);
+  for (const k of Object.keys(marcadores)) delete marcadores[k];
+  const nombres = new Set([...zonasDB.map((z) => z.zona), ...Object.keys(posiciones)]);
+  for (const z of nombres) {
+    const pos = posDeZona(z);
+    if (!pos) continue;
+    const db = zonasDB.find((x) => x.zona === z) || {};
+    const sev = severidadDominante(z);
+    const total = db.total || 0;
+    const capa = L.circleMarker(pos, {
+      radius: Math.min(22, 8 + total), color: COLORES[sev], weight: 2,
+      fillColor: COLORES[sev], fillOpacity: 0.35,
+    }).addTo(mapa).on("click", () => mostrarLugar(z));
+    capa.bindTooltip(`📍 ${z} · ${total} evento(s)`, { direction: "top" });
+    marcadores[z] = capa;
+  }
+  document.getElementById("chipZonas").textContent = `zonas: ${nombres.size}`;
+}
+
+function pulso(z, sev) {
+  const pos = posDeZona(z);
+  if (!pos) return;
+  let radio = 8, op = 0.8;
+  const anillo = L.circle(pos, { radius: radio, color: COLORES[sev] || COLORES.info, weight: 3, fillOpacity: 0 }).addTo(mapa);
+  const t = setInterval(() => {
+    radio += 14; op -= 0.08;
+    anillo.setRadius(radio); anillo.setStyle({ opacity: Math.max(0, op) });
+    if (op <= 0) { clearInterval(t); mapa.removeLayer(anillo); }
+  }, 90);
+}
+
+/* ---------- tarjeta de lugar con acciones bidireccionales ---------- */
+function mostrarLugar(z) {
+  const db = zonasDB.find((x) => x.zona === z) || {};
+  const lugar = document.getElementById("lugar");
+  const stats = (n, et) => `<div class="stat"><b>${n}</b><span>${et}</span></div>`;
+  lugar.innerHTML = `
+    <h3>📍 ${z}</h3>
+    <div class="sub">${db.ultimo_detalle ? `último detalle: ${String(db.ultimo_detalle).slice(0, 90)}` : "zona del perímetro SonoVision"}</div>
+    <div class="stats">
+      ${stats(db.total || 0, "eventos")}
+      ${stats(db.emergencias || 0, "emerg.")}
+      ${stats(db.altos || 0, "altos")}
+      ${stats(db.medios || 0, "medios")}
+    </div>
+    <select id="lzSev">
+      <option value="info">info — solo registro</option>
+      <option value="low" selected>low — aviso por voz</option>
+      <option value="medium">medium — disuasión moderada</option>
+      <option value="high">high — disuasión fuerte</option>
+      <option value="emergency">emergency — 911 asistido</option>
+    </select>
+    <select id="lzRol">
+      <option value="unknown_intruder" selected>intruso desconocido</option>
+      <option value="visitor">visitante</option>
+      <option value="provider">proveedor</option>
+      <option value="resident">residente</option>
+      <option value="population">población</option>
+      <option value="services">servicios</option>
+    </select>
+    <input id="lzDetalle" placeholder="detalle del evento (opcional)" />
+    <div class="fila">
+      <button class="peligro" id="lzReportar">⚡ Reportar evento</button>
+      <button id="lzTarea">🤖 Tarea al enjambre</button>
+      ${posDeZona(z) ? "" : `<button id="lzFijar" class="verde">📍 Fijar en mapa</button>`}
+    </div>`;
+  lugar.style.display = "block";
+
+  document.getElementById("lzReportar").onclick = () => {
+    const pos = posDeZona(z) || [0, 0];
+    bus.reportarEvento({
+      zone: z, role_context: document.getElementById("lzRol").value,
+      severity: document.getElementById("lzSev").value, confidence: 0.9,
+      detail: document.getElementById("lzDetalle").value || `reportado desde el mapa por el operador`,
+      lat: pos[0], lon: pos[1],
+    });
+    log(`evento enviado desde el mapa a <b>${z}</b>`, "ok");
+  };
+  document.getElementById("lzTarea").onclick = async () => {
+    const r = await fetch(`${bus.urlHttp}/api/enjambre/tareas`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tipo: "eco", payload: { texto: `patrulla solicitada en zona ${z}` }, capacidad: "eco" }),
+    });
+    const j = await r.json();
+    log(j.ok ? `tarea de patrulla encolada para <b>${z}</b> <code>${j.tarea.id}</code>` : "no se pudo encolar", j.ok ? "ok" : "mal");
+  };
+  const btnFijar = document.getElementById("lzFijar");
+  if (btnFijar) {
+    btnFijar.onclick = () => {
+      modoFijar = z;
+      btnFijar.textContent = "🖱️ haz click en el mapa…";
+      log(`click en el mapa para fijar la posición de <b>${z}</b>`);
+    };
+  }
+}
+
+mapa.on("click", (e) => {
+  if (!modoFijar) return;
+  posiciones[modoFijar] = [e.latlng.lat, e.latlng.lon];
+  localStorage.setItem("sr_zonas_pos", JSON.stringify(posiciones));
+  log(`zona <b>${modoFijar}</b> fijada en el mapa`, "ok");
+  modoFijar = null;
+  pintarZonas();
+  document.getElementById("lugar").style.display = "none";
+});
+
+/* ---------- recorrido inmersivo (flyover por zonas, estilo city tour) ---------- */
+function tourPaso() {
+  const conPos = [...new Set([...zonasDB.map((z) => z.zona), ...Object.keys(posiciones)])].filter(posDeZona);
+  if (!conPos.length) { pararTour(); return; }
+  const z = conPos[tourIdx % conPos.length];
+  tourIdx += 1;
+  const pos = posDeZona(z);
+  const vel = parseFloat(document.getElementById("tourVel").value || "1");
+  document.getElementById("tourZona").textContent = `📍 ${z}`;
+  mapa.flyTo(pos, Math.max(mapa.getZoom(), 17), { duration: 2.5 / vel });
+  mostrarLugar(z);
+  tourTimer = setTimeout(tourPaso, 3200 / vel);
+}
+function pararTour() {
+  if (tourTimer) clearTimeout(tourTimer);
+  tourTimer = null;
+  document.getElementById("tourBarra").style.display = "none";
+  document.getElementById("btnTour").textContent = "▶ Recorrido inmersivo";
+}
+document.getElementById("btnTour").onclick = () => {
+  if (tourTimer) { pararTour(); return; }
+  document.getElementById("tourBarra").style.display = "flex";
+  document.getElementById("btnTour").textContent = "⏸ En recorrido…";
+  tourIdx = 0;
+  tourPaso();
+};
+document.getElementById("btnTourParar").onclick = pararTour;
+document.getElementById("btnOrbe").onclick = () => window.open(`index.html?${QS.toString()}`, "_blank");
+document.getElementById("btnEnjambre").onclick = () => window.open(`enjambre.html?${QS.toString()}`, "_blank");
+
+/* ---------- 911 ---------- */
+function pintar911(lista) {
+  const cont = document.getElementById("tarjeta911");
+  if (!lista.length) { cont.innerHTML = `<div style="color:var(--apagado);font-size:12px;padding:0 0 6px">sin pendientes</div>`; return; }
+  cont.innerHTML = lista.map((p) => `
+    <div class="card911">
+      <b>🚨 ${p.zona}</b> — ${p.detalle || "evento crítico"}
+      <div class="fila">
+        <button class="peligro" onclick="confirmar911('${p.id}', true)">📞 Confirmar 911</button>
+        <button onclick="confirmar911('${p.id}', false)">✕ Descartar</button>
+      </div>
+    </div>`).join("");
+}
+window.confirmar911 = async (id, ok) => {
+  await bus.confirmar911(id, ok, "panel-inmersion");
+  log(`911 <code>${id}</code> → ${ok ? "confirmado" : "descartado"}`, ok ? "mal" : "ok");
+  refrescar911();
+};
+async function refrescar911() {
+  try { pintar911(await (await fetch(`${bus.urlHttp}/api/911/pendientes`)).json()); } catch (e) { /* sin conexión aún */ }
+}
+
+/* ---------- bus en vivo ---------- */
+bus.on("abierto", () => {
+  const c = document.getElementById("chipBus");
+  c.textContent = "BUS: conectado"; c.className = "chip vivo";
+  log("conectado al bus del orquestador", "ok");
+  refrescar();
+});
+bus.on("cerrado", () => {
+  const c = document.getElementById("chipBus");
+  c.textContent = "BUS: desconectado"; c.className = "chip muerto";
+});
+bus.on("perimeter_event", (e) => {
+  pulso(e.zone, e.severity);
+  log(`evento <span class="sev ${e.severity}">${e.severity}</span> en <b>${e.zone}</b> · ${e.role_context}`);
+  refrescar();
+});
+bus.on("action_dispatch", (d) => {
+  log(`despacho en <b>${d.zone}</b> → ${d.audio_mode} (nivel ${d.deterrence_level}) ${d.mensaje ? `· “${String(d.mensaje).slice(0, 80)}”` : ""}`);
+  try { speechSynthesis.speak(new SpeechSynthesisUtterance(d.mensaje || "")); } catch (e) { /* sin voz disponible */ }
+});
+bus.on("awaiting_911", () => { refrescar911(); log("911 pendiente de confirmación humana", "mal"); });
+bus.on("enjambre_estado", (m) => {
+  const vivos = (m.agentes || []).filter((a) => a.vivo).length;
+  document.getElementById("chipAgentes").textContent = `agentes: ${vivos}`;
+});
+bus.on("tarea_resultado", (m) =>
+  log(`tarea <code>${m.id_tarea}</code> → ${m.ok ? '<span class="ok">OK</span>' : '<span class="mal">FALLO</span>'} (${m.agente})`));
+bus.on("nodo_registrado", (n) => { pintarNodos([n]); log(`nodo <b>${n.id}</b> (${n.tipo}) conectado a la conciencia`, "ok"); });
+
+/* ---------- conciencia del sistema inteligente ---------- */
+let anillosAlerta = {};
+const marcadoresNodos = {};
+
+function pintarNiveles(niveles) {
+  for (const z of Object.keys(anillosAlerta)) mapa.removeLayer(anillosAlerta[z]);
+  anillosAlerta = {};
+  for (const [z, n] of Object.entries(niveles || {})) {
+    const pos = posDeZona(z);
+    if (!pos || n < 3) continue;
+    const color = n >= 60 ? COLORES.high : n >= 35 ? COLORES.medium : COLORES.low;
+    anillosAlerta[z] = L.circle(pos, {
+      radius: 25 + n * 1.2, color, weight: 2, dashArray: "6 6", fillOpacity: 0.08,
+    }).addTo(mapa).bindTooltip(`🧠 alerta ${Math.round(n)}% · ${z}`);
+  }
+}
+
+function pintarNodos(nodos) {
+  for (const n of nodos || []) {
+    if (!n.lat && !n.lon) continue;
+    const color = n.tipo === "camara" ? "#3fa9ff" : "#b06bff";
+    const icono = L.divIcon({
+      className: "",
+      html: `<div style="width:13px;height:13px;transform:rotate(45deg);background:${color};border:2px solid #dce6ff;box-shadow:0 0 10px ${color}"></div>`,
+      iconSize: [17, 17], iconAnchor: [8, 8],
+    });
+    if (marcadoresNodos[n.id]) mapa.removeLayer(marcadoresNodos[n.id]);
+    marcadoresNodos[n.id] = L.marker([n.lat, n.lon], { icon: icono }).addTo(mapa)
+      .bindTooltip(`🔧 ${n.id} (${n.tipo})${n.zona ? ` · zona ${n.zona}` : ""}`, { direction: "top" });
+  }
+}
+
+bus.on("conciencia_estado", (m) => {
+  const chip = document.getElementById("chipMente");
+  chip.textContent = `🧠 ${m.foco ? `foco: ${m.foco}` : "en calma"} · alerta ${Math.round(m.nivel_global)}%`;
+  chip.title = m.pensamiento;
+  chip.className = "chip" + (m.nivel_global >= 60 ? " muerto" : m.nivel_global >= 35 ? " tareas" : " vivo");
+  const riesgoFoco = (m.riesgos || {})[m.foco];
+  if (riesgoFoco != null) chip.textContent += ` · riesgo previsto ${Math.round(riesgoFoco)}%`;
+  pintarNiveles(m.riesgos && Object.keys(m.riesgos).length ? m.riesgos : m.niveles);
+  if (m.intenciones && m.intenciones.length) log(`🧠 intenciones en <b>${m.foco}</b>: ${m.intenciones.join(", ")}`, "mal");
+  if (m.pensamiento.includes("patrulla")) {
+    log(`🧠 <b>${m.pensamiento}</b>`, "mal");
+    try { speechSynthesis.speak(new SpeechSynthesisUtterance(m.pensamiento)); } catch (e) { /* sin voz */ }
+  }
+  if (document.getElementById("chkAuto").checked && m.foco) {
+    const pos = posDeZona(m.foco);
+    if (pos) mapa.flyTo(pos, Math.max(mapa.getZoom(), 17), { duration: 1.5 });
+  }
+});
+
+async function refrescar() {
+  try {
+    const [zonas, salud, conc, nodos] = await Promise.all([
+      fetch(`${bus.urlHttp}/api/zonas`).then((r) => r.json()),
+      fetch(`${bus.urlHttp}/health`).then((r) => r.json()),
+      fetch(`${bus.urlHttp}/api/conciencia`).then((r) => r.json()),
+      fetch(`${bus.urlHttp}/api/nodos`).then((r) => r.json()),
+    ]);
+    zonasDB = zonas || [];
+    pintarZonas();
+    pintarNodos(nodos.nodos || []);
+    pintarNiveles(conc.niveles);
+    const chip = document.getElementById("chipMente");
+    chip.textContent = `🧠 ${conc.foco ? `foco: ${conc.foco}` : "en calma"} · alerta ${Math.round(conc.nivel_global)}%`;
+    chip.title = conc.pensamiento;
+    if (salud.gps && (salud.gps.lat || salud.gps.lon) && !QS.get("lat")) mapa.setView([salud.gps.lat, salud.gps.lon], 17);
+  } catch (e) { log("sin respuesta del orquestador", "mal"); }
+  refrescar911();
+}
+
+/* enlace profundo: mapa.html?lat=..&lon=.. */
+if (QS.get("lat") && QS.get("lon")) mapa.setView([parseFloat(QS.get("lat")), parseFloat(QS.get("lon"))], 17);
+
+bus.conectar();
+refrescar();
+setInterval(refrescar911, 20000);
+</script>
+</body>
+</html>

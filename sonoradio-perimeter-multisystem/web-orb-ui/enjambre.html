@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SonoRadio · Panel del Enjambre</title>
+<style>
+  :root {
+    --bg: #05070d; --panel: #0b1020; --borde: #1c2a4a;
+    --texto: #dce6ff; --apagado: #6d7fa8;
+    --verde: #2ee87e; --rojo: #ff4d5e; --ambar: #ffb02e; --azul: #3fa9ff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(1200px 800px at 70% -10%, #101a33 0%, var(--bg) 60%);
+    color: var(--texto); font-family: "Segoe UI", system-ui, sans-serif; min-height: 100vh;
+    padding: 18px;
+  }
+  header { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; flex-wrap: wrap; }
+  h1 { font-size: 20px; letter-spacing: 1px; }
+  h1 span { color: var(--azul); }
+  .chip {
+    padding: 3px 10px; border-radius: 999px; font-size: 12px;
+    border: 1px solid var(--borde); background: var(--panel);
+  }
+  .chip.vivo { color: var(--verde); border-color: var(--verde); }
+  .chip.muerto { color: var(--rojo); border-color: var(--rojo); }
+  .chip.tareas { color: var(--ambar); }
+  main { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+  section {
+    background: var(--panel); border: 1px solid var(--borde); border-radius: 12px;
+    padding: 14px; overflow: auto;
+  }
+  h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--apagado); margin-bottom: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #14203c; vertical-align: top; }
+  th { color: var(--apagado); font-weight: 600; font-size: 11px; text-transform: uppercase; }
+  .estado { padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; }
+  .estado.pendiente { color: var(--ambar); background: rgba(255,176,46,.12); }
+  .estado.asignada { color: var(--azul); background: rgba(63,169,255,.12); }
+  .estado.hecha { color: var(--verde); background: rgba(46,232,126,.12); }
+  .estado.fallida { color: var(--rojo); background: rgba(255,77,94,.12); }
+  .caps { color: var(--azul); font-size: 12px; }
+  .rutas { color: var(--apagado); font-size: 11px; }
+  form { display: grid; gap: 8px; margin-bottom: 12px; }
+  label { font-size: 12px; color: var(--apagado); }
+  input, select, textarea {
+    width: 100%; background: #070c1a; color: var(--texto);
+    border: 1px solid var(--borde); border-radius: 8px; padding: 8px; font-size: 13px;
+  }
+  button {
+    background: linear-gradient(180deg, #14356b, #0d2247); color: var(--texto);
+    border: 1px solid #2a4d8f; border-radius: 8px; padding: 8px 14px;
+    font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  button:hover { filter: brightness(1.25); }
+  button.peligro { border-color: #8f2a2a; background: linear-gradient(180deg, #6b1430, #47101f); }
+  .fila-btn { display: flex; gap: 8px; flex-wrap: wrap; }
+  #log { font-family: ui-monospace, monospace; font-size: 12px; max-height: 180px; overflow: auto; }
+  #log div { padding: 2px 0; border-bottom: 1px dashed #14203c; }
+  .ok { color: var(--verde); } .mal { color: var(--rojo); }
+  code { color: var(--azul); }
+</style>
+</head>
+<body>
+<header>
+  <h1>SONO<span>RADIO</span> · ENJAMBRE</h1>
+  <span id="chipConexion" class="chip muerto">BUS: desconectado</span>
+  <span id="chipAgentes" class="chip">agentes: 0</span>
+  <span id="chipTareas" class="chip tareas">tareas: 0</span>
+</header>
+
+<main>
+  <section>
+    <h2>Agentes conectados</h2>
+    <table>
+      <thead><tr><th>ID</th><th>Vivo</th><th>Capacidades</th><th>Rutas usadas</th><th>Activas</th><th>Reconex.</th></tr></thead>
+      <tbody id="tbAgentes"><tr><td colspan="6" style="color:var(--apagado)">esperando agentes…</td></tr></tbody>
+    </table>
+    <h2 style="margin-top:14px">Tareas</h2>
+    <table>
+      <thead><tr><th>ID</th><th>Tipo</th><th>Capacidad</th><th>Estado</th><th>Agente</th><th>Resultado</th></tr></thead>
+      <tbody id="tbTareas"><tr><td colspan="6" style="color:var(--apagado)">sin tareas</td></tr></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Nueva tarea</h2>
+    <form id="fTarea">
+      <label>Tipo / capacidad requerida</label>
+      <input id="tipo" value="shell" placeholder="shell | http | eco | ..." />
+      <label>Payload (JSON)</label>
+      <textarea id="payload" rows="4">{"comando": "echo hola desde el enjambre"}</textarea>
+      <button type="submit">Encolar tarea</button>
+    </form>
+
+    <h2 style="margin-top:14px">VM en la nube (SSH)</h2>
+    <form id="fVm">
+      <label>Capacidades del agente remoto</label>
+      <input id="vmCaps" value="shell,http,eco" />
+      <label>Dots (sub-agentes extra)</label>
+      <input id="vmDots" type="number" min="0" max="20" value="0" />
+      <div class="fila-btn">
+        <button type="submit">Arrancar agente en VM</button>
+        <button type="button" id="btnVmEstado">Estado</button>
+        <button type="button" id="btnVmApagar" class="peligro">Apagar</button>
+      </div>
+    </form>
+    <pre id="vmSalida" style="font-family:ui-monospace,monospace;font-size:12px;white-space:pre-wrap;color:var(--apagado)"></pre>
+
+    <h2 style="margin-top:14px">Registro en vivo</h2>
+    <div id="log"></div>
+  </section>
+</main>
+
+<script src="bus-client.js"></script>
+<script>
+const bus = new BusCliente(
+  new URLSearchParams(location.search).get("ws") || "ws://localhost:8080/ws/bus",
+  new URLSearchParams(location.search).get("http") || "http://localhost:8080"
+);
+
+function log(msg, cls) {
+  const d = document.createElement("div");
+  d.innerHTML = `<span class="${cls || ""}">${new Date().toLocaleTimeString()}</span> · ${msg}`;
+  const l = document.getElementById("log");
+  l.prepend(d);
+  while (l.children.length > 200) l.lastChild.remove();
+}
+
+function pintarAgentes(agentes) {
+  const tb = document.getElementById("tbAgentes");
+  document.getElementById("chipAgentes").textContent = `agentes: ${agentes.length}`;
+  if (!agentes.length) {
+    tb.innerHTML = `<tr><td colspan="6" style="color:var(--apagado)">esperando agentes…</td></tr>`;
+    return;
+  }
+  tb.innerHTML = agentes.map(a => `
+    <tr>
+      <td><b>${a.id}</b></td>
+      <td><span class="estado ${a.vivo ? "hecha" : "fallida"}">${a.vivo ? "VIVO" : "CAÍDO"}</span></td>
+      <td class="caps">${(a.capacidades || []).join(", ")}</td>
+      <td class="rutas">${(a.rutas || []).join("<br>")}</td>
+      <td>${a.activas || 0}</td>
+      <td>${a.reconexiones || 0}</td>
+    </tr>`).join("");
+}
+
+function pintarTareas(tareas) {
+  const tb = document.getElementById("tbTareas");
+  document.getElementById("chipTareas").textContent = `tareas: ${tareas.length}`;
+  if (!tareas.length) {
+    tb.innerHTML = `<tr><td colspan="6" style="color:var(--apagado)">sin tareas</td></tr>`;
+    return;
+  }
+  tb.innerHTML = tareas.map(t => `
+    <tr>
+      <td><code>${t.id}</code></td>
+      <td>${t.tipo}</td>
+      <td>${t.capacidad}</td>
+      <td><span class="estado ${t.estado}">${t.estado}</span></td>
+      <td>${t.agente || "—"}</td>
+      <td class="rutas">${String(t.resultado || "").slice(0, 160)}</td>
+    </tr>`).join("");
+}
+
+bus.on("abierto", () => {
+  const c = document.getElementById("chipConexion");
+  c.textContent = "BUS: conectado"; c.className = "chip vivo";
+  log("conectado al bus del orquestador", "ok");
+  refrescar();
+});
+bus.on("cerrado", () => {
+  const c = document.getElementById("chipConexion");
+  c.textContent = "BUS: desconectado"; c.className = "chip muerto";
+});
+bus.on("enjambre_estado", (m) => { pintarAgentes(m.agentes || []); pintarTareas(m.tareas || []); });
+bus.on("tarea_resultado", (m) =>
+  log(`tarea <code>${m.id_tarea}</code> → ${m.ok ? '<span class="ok">OK</span>' : '<span class="mal">FALLO</span>'} (${m.agente})`)
+);
+
+async function refrescar() {
+  try {
+    const r = await fetch(`${bus.urlHttp}/api/enjambre/estado`);
+    const e = await r.json();
+    pintarAgentes(e.agentes || []);
+    pintarTareas(e.tareas || []);
+  } catch (e) { log("sin respuesta del orquestador", "mal"); }
+}
+
+document.getElementById("fTarea").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  let payload = null;
+  try { payload = JSON.parse(document.getElementById("payload").value); }
+  catch (e) { log("payload no es JSON válido", "mal"); return; }
+  const r = await fetch(`${bus.urlHttp}/api/enjambre/tareas`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ tipo: document.getElementById("tipo").value.trim(), payload, capacidad: document.getElementById("tipo").value.trim() }),
+  });
+  const j = await r.json();
+  log(j.ok ? `tarea encolada <code>${j.tarea.id}</code>` : "no se pudo encolar", j.ok ? "ok" : "mal");
+  refrescar();
+});
+
+async function vmLlamar(ruta, cuerpo, metodo) {
+  const out = document.getElementById("vmSalida");
+  out.textContent = "…";
+  try {
+    const r = await fetch(`${bus.urlHttp}${ruta}`, {
+      method: metodo || "POST",
+      headers: { "Content-Type": "application/json" },
+      body: cuerpo ? JSON.stringify(cuerpo) : undefined,
+    });
+    const j = await r.json();
+    out.textContent = JSON.stringify(j, null, 2);
+    out.className = r.ok ? "ok" : "mal";
+    log(`VM ${ruta} → ${r.ok ? "ok" : "error " + r.status}`, r.ok ? "ok" : "mal");
+  } catch (e) { out.textContent = String(e); out.className = "mal"; }
+}
+
+document.getElementById("fVm").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  vmLlamar("/api/enjambre/vm/arrancar", {
+    capacidades: document.getElementById("vmCaps").value.trim(),
+    dots: parseInt(document.getElementById("vmDots").value || "0", 10),
+  });
+});
+document.getElementById("btnVmEstado").addEventListener("click", () => vmLlamar("/api/enjambre/vm/estado", null, "GET"));
+document.getElementById("btnVmApagar").addEventListener("click", () => vmLlamar("/api/enjambre/vm/apagar", {}));
+
+bus.conectar();
+refrescar();
+setInterval(refrescar, 15000);
+</script>
+</body>
+</html>
