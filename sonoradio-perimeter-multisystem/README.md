@@ -68,6 +68,34 @@ el sistema funciona 100 % sin nube. LLM de mayor calidad: `qwen2.5:7b` o `llama3
 | `GET /api/bitacora?limite=50` | Últimos eventos con decisión y mensaje del locutor |
 | `GET /health` | Estado, clientes conectados, servidores MCP |
 | `GET /api/mcp/tools/{srv}` · `POST /api/mcp/call` | Puente MCP por REST |
+| `POST /api/enjambre/tareas` | Encola tarea `{tipo, payload, capacidad}` para el enjambre (shell / http / eco) |
+| `GET /api/enjambre/estado` · `/agentes` · `/tareas` | Estado del enjambre (agentes vivos, rutas, tareas) |
+| `POST /api/enjambre/vm/arrancar` | Instala y arranca agentes en tu VM en la nube por SSH (`{capacidades, dots}`) |
+| `GET /api/enjambre/vm/estado` · `POST /api/enjambre/vm/apagar` | Estado / paro del agente remoto en la VM |
+
+## Enjambre real: agentes, dots y VM en la nube
+
+Cualquier máquina (tu PC, una Raspberry, la VM en la nube) se convierte en agente del enjambre
+ejecutando tareas reales que llegan por el bus:
+
+```bash
+# en la máquina agente (5 dots = 5 procesos independientes)
+pip install -r nodos/requirements.txt
+python3 nodos/dot.py --n 5 --rutas ws://IP-DEL-ORQUESTADOR:8080/ws/bus --cap shell,http,eco
+```
+
+- **Malla multi-ruta:** cada agente acepta varias rutas WebSocket (`--rutas a,b,c`). Si una cae,
+  rota automáticamente a la siguiente, con backoff exponencial + jitter y **buzón offline**: lo
+  que intenta enviar sin conexión se guarda y se entrega al reconectar (nada se pierde). Los
+  eventos de perímetro tienen además respaldo REST (`POST /api/events`) por otra ruta física.
+- **Asignación inteligente:** el orquestador da cada tarea al agente vivo con la capacidad pedida
+  y menor carga; si un agente se cae o no responde en 120 s, la tarea vuelve a la cola y se
+  reasigna sola. Todo queda en SQLite y se difunde en vivo por `enjambre_estado`.
+- **Panel:** abre `web-orb-ui/enjambre.html` (o `?ws=ws://IP:8080/ws/bus&http=http://IP:8080`)
+  para ver agentes, rutas usadas, reconexiones, tareas y lanzar nuevas desde el navegador.
+- **VM en la nube:** configura `VM_HOST`, `VM_USER`, `VM_KEY` y `ORQUESTADOR_PUBLICO` en `.env`
+  (con tu llave SSH ya autorizada en la VM) y pulsa "Arrancar agente en VM" en el panel: copia
+  los nodos por `scp`, instala python3/websockets/httpx y deja el agente corriendo con `nohup`.
 
 ## Consola Orbe 4D
 
@@ -90,9 +118,10 @@ sonoradio-perimeter-multisystem/
 ├── .env.example
 ├── README.md
 ├── docker-compose.yml        # orquestador + orbe 4D, un comando
-├── core-orchestrator/        main.py · rules_engine.py · llm_router.py · mcp_bridge.py
+├── core-orchestrator/        main.py · rules_engine.py · llm_router.py · mcp_bridge.py · enjambre.py
 │                             Dockerfile · requirements.txt
 ├── audio-deterrence/         mixer.py
 ├── edge-hardware/            esp32_perimeter.ino · camera_watcher.py
-└── web-orb-ui/               index.html · bus-client.js
+├── nodos/                    agente.py · malla.py · dot.py · vm_nube.py · requirements.txt
+└── web-orb-ui/               index.html · bus-client.js · enjambre.html
 ```

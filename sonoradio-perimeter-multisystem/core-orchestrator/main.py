@@ -17,11 +17,14 @@ import time
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "audio-deterrence"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "nodos"))
 
+import vm_nube
+from enjambre import CentroEnjambre
 from llm_router import RouterLLM
 from mcp_bridge import PuenteMCP
 from mixer import MezcladorZonas
@@ -40,6 +43,9 @@ puente_mcp = PuenteMCP()
 clientes_ws: set[WebSocket] = set()
 _pendientes_911: dict[str, dict] = {}
 _tareas_ingesta: set[asyncio.Task] = set()
+_tareas_fondo: set[asyncio.Task] = set()
+centro_enjambre = CentroEnjambre(DB)
+agentes_ws: dict[str, WebSocket] = {}
 
 
 def _db() -> sqlite3.Connection:
@@ -72,6 +78,46 @@ async def _inicializar_mcp_seguro(nombre: str) -> None:
         await puente_mcp.inicializar(nombre)
     except Exception as exc:
         print(f"[mcp] no se pudo inicializar '{nombre}': {exc}")
+
+
+async def barrido_enjambre() -> None:
+    """Devuelve al vuelo las tareas vencidas y difunde el estado del enjambre."""
+    while True:
+        await asyncio.sleep(30)
+        vencidas = centro_enjambre.devolver_vencidas()
+        if vencidas:
+            print(f"[enjambre] {len(vencidas)} tarea(s) vencida(s) devuelta(s) a la cola")
+            await difundir("enjambre_estado", centro_enjambre.estado())
+            for tarea in vencidas:
+                await _intentar_asignar(tarea)
+
+
+async def _enviar_tarea_agente(id_agente: str, tarea: dict) -> bool:
+    ws = agentes_ws.get(id_agente)
+    if ws is None:
+        return False
+    cuerpo = json.dumps({"agente": id_agente, **tarea, "tipo": "tarea_asignada"}, ensure_ascii=False, default=str)
+    return await _enviar_seguro(ws, cuerpo)
+
+
+async def _intentar_asignar(tarea: dict) -> list[str]:
+    """Asigna la tarea a agentes vivos con la capacidad, por orden de menor carga."""
+    asignadas: list[str] = []
+    if tarea["estado"] != "pendiente":
+        return asignadas
+    candidatos = [
+        a
+        for a in centro_enjambre.agentes_vivos()
+        if tarea["capacidad"] in centro_enjambre.agentes.get(a, {}).get("capacidades", [])
+    ]
+    candidatos.sort(key=lambda a: (centro_enjambre.agentes[a].get("activas", 0), a))
+    for agente in candidatos:
+        tomada = centro_enjambre.tomar(tarea["id"], agente)
+        if tomada and await _enviar_tarea_agente(agente, tomada):
+            asignadas.append(agente)
+            break
+        centro_enjambre.devolver_tarea(tarea["id"])
+    return asignadas
 
 
 async def _enviar_seguro(ws: WebSocket, mensaje: str) -> bool:
@@ -111,11 +157,25 @@ class PeticionMCPCall(BaseModel):
     argumentos: dict = {}
 
 
+class TareaEntrada(BaseModel):
+    tipo: str
+    payload: object = None
+    capacidad: str | None = None
+
+
+class VMOrden(BaseModel):
+    capacidades: str = "shell,http,eco"
+    dots: int = 0
+
+
 @app.on_event("startup")
 async def al_arrancar() -> None:
     _init_db()
     for nombre in list(puente_mcp.servidores):
         await _inicializar_mcp_seguro(nombre)
+    tarea_fondo = asyncio.create_task(barrido_enjambre())
+    _tareas_fondo.add(tarea_fondo)
+    tarea_fondo.add_done_callback(_tareas_fondo.discard)
 
 
 @app.on_event("shutdown")
@@ -216,6 +276,54 @@ async def bitacora(limite: int = 50) -> list[dict]:
     return [dict(f) for f in filas]
 
 
+# ---------------- Enjambre y VM en la nube ----------------
+@app.get("/api/enjambre/estado")
+async def enjambre_estado() -> dict:
+    return centro_enjambre.estado()
+
+
+@app.get("/api/enjambre/agentes")
+async def enjambre_agentes() -> dict:
+    return {"agentes": centro_enjambre.estado()["agentes"]}
+
+
+@app.get("/api/enjambre/tareas")
+async def enjambre_tareas() -> dict:
+    return {"tareas": centro_enjambre.estado()["tareas"]}
+
+
+@app.post("/api/enjambre/tareas")
+async def enjambre_crear(t: TareaEntrada) -> dict:
+    tarea = centro_enjambre.crear_tarea(t.tipo, t.payload, t.capacidad)
+    await difundir("enjambre_estado", centro_enjambre.estado())
+    await _intentar_asignar(tarea)
+    return {"ok": True, "tarea": tarea}
+
+
+@app.post("/api/enjambre/vm/arrancar")
+async def vm_arrancar(o: VMOrden) -> dict:
+    try:
+        return {"ok": True, **await asyncio.to_thread(vm_nube.arrancar_agente, o.capacidades, o.dots)}
+    except vm_nube.VmError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/enjambre/vm/estado")
+async def vm_estado() -> dict:
+    try:
+        return {"ok": True, **await asyncio.to_thread(vm_nube.estado_vm)}
+    except vm_nube.VmError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/enjambre/vm/apagar")
+async def vm_apagar() -> dict:
+    try:
+        return {"ok": True, **await asyncio.to_thread(vm_nube.apagar_agente)}
+    except vm_nube.VmError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 # ---------------- MCP por REST ----------------
 @app.get("/api/mcp/tools/{nombre}")
 async def mcp_herramientas(nombre: str) -> dict:
@@ -252,7 +360,47 @@ async def bus(ws: WebSocket) -> None:
                 tarea = asyncio.create_task(ingestar(ev_in))
                 _tareas_ingesta.add(tarea)
                 tarea.add_done_callback(_tareas_ingesta.discard)
+            elif datos.get("tipo") == "agente_hola":
+                id_ag = str(datos.get("id") or "")
+                if id_ag:
+                    centro_enjambre.registrar_agente(
+                        id_ag, list(datos.get("capacidades", [])), list(datos.get("rutas", []))
+                    )
+                    agentes_ws[id_ag] = ws
+                    for pend in centro_enjambre.asignables(id_ag):
+                        tomada = centro_enjambre.tomar(pend["id"], id_ag)
+                        if tomada:
+                            await _enviar_tarea_agente(id_ag, tomada)
+                    await difundir("enjambre_estado", centro_enjambre.estado())
+            elif datos.get("tipo") == "agente_latido":
+                id_ag = str(datos.get("id") or "")
+                if id_ag:
+                    centro_enjambre.latido(id_ag)
+                    if agentes_ws.get(id_ag) is not ws:
+                        agentes_ws[id_ag] = ws
+            elif datos.get("tipo") == "tarea_resultado":
+                id_t = str(datos.get("id_tarea") or "")
+                res = centro_enjambre.terminar(
+                    id_t, str(datos.get("agente") or ""), bool(datos.get("ok")), datos.get("resultado")
+                )
+                if res:
+                    await difundir(
+                        "tarea_resultado",
+                        {
+                            "id_tarea": id_t,
+                            "agente": datos.get("agente"),
+                            "ok": datos.get("ok"),
+                            "resultado": datos.get("resultado"),
+                        },
+                    )
+                    await difundir("enjambre_estado", centro_enjambre.estado())
     except WebSocketDisconnect:
         clientes_ws.discard(ws)
     except Exception:
         clientes_ws.discard(ws)
+    finally:
+        for id_ag in [a for a, w in agentes_ws.items() if w is ws]:
+            agentes_ws.pop(id_ag, None)
+            centro_enjambre.desconectar(id_ag)
+        if any(w is not ws for w in clientes_ws):
+            await difundir("enjambre_estado", centro_enjambre.estado())
